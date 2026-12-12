@@ -130,14 +130,14 @@ function build(kind: MiracleKind, ctx: CanvasRenderingContext2D): Mini {
 
 let renderer: THREE.WebGLRenderer | null = null;
 let minis: Mini[] = [];
-let raf = 0, t0 = 0, lastDraw = 0;
+let raf = 0, t0 = 0, lastDraw = 0, turn = 0;
 const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
 cam.position.set(0.5, 3.6, 5.4); cam.lookAt(0.5, 0.75, 0);
 
 /** Attach previews to every `canvas[data-miracle]` inside `root`, and run them while `visible()` holds. */
 export function startMiraclePreviews(root: HTMLElement, visible: () => boolean) {
   if (!renderer) {
-    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer.setSize(W, H, false); renderer.setClearColor(0x000000, 0); }
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); renderer.setSize(W, H, false); renderer.setClearColor(0x000000, 0); }
     catch { return; }   // no second WebGL context: the cards simply stay without a preview
   }
   if (!minis.length) {
@@ -152,15 +152,17 @@ export function startMiraclePreviews(root: HTMLElement, visible: () => boolean) 
   const frame = (now: number) => {
     if (!visible()) { raf = 0; return; }
     raf = requestAnimationFrame(frame);
-    if (now - lastDraw < 33) return;   // 30 fps is plenty, and the game may be running underneath
+    if (now - lastDraw < 14 || !minis.length) return;
     lastDraw = now;
-    const t = ((now - t0) / 1000) % LOOP;
-    for (const m of minis) {
-      m.step(t);
-      renderer!.render(m.scene, cam);
-      m.ctx.clearRect(0, 0, W, H);
-      m.ctx.drawImage(renderer!.domElement, 0, 0);
-    }
+    // One scene per frame, round-robin. Drawing all four and copying each out within a single frame
+    // made phone GPUs hand back half-finished or mixed images; one render, one copy is reliable and cheaper.
+    const m = minis[turn++ % minis.length];
+    m.step(((now - t0) / 1000) % LOOP);
+    renderer!.clear();
+    renderer!.render(m.scene, cam);
+    renderer!.getContext().flush();
+    m.ctx.clearRect(0, 0, W, H);
+    m.ctx.drawImage(renderer!.domElement, 0, 0);
   };
   raf = requestAnimationFrame(frame);
 }

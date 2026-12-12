@@ -1,0 +1,20 @@
+// Leaving a mission from the menu: two taps, the leaver lands on the title screen, the squad plays on.
+import { chromium } from 'playwright';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] });
+const errors = [];
+const mk = async (n) => { const c = await b.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await p.goto('http://localhost:5173'); await p.waitForSelector('#landing:not(.hidden)'); await p.fill('#name', n); return p; };
+const a = await mk('Host'), g = await mk('Guest'); const out = {};
+out.noLeaveOnTitle = await (async () => { await a.tap('#helpBtn'); const v = await a.isVisible('#quitBtn'); await a.tap('#helpClose'); return !v; })();
+await a.tap('#create'); await a.waitForSelector('#lobby:not(.hidden)');
+await g.waitForSelector('.room:not([disabled])'); await g.tap('.room'); await g.waitForSelector('#lobby:not(.hidden)'); await g.tap('#ready'); await a.waitForTimeout(400);
+await a.tap('#ascend'); await a.waitForSelector('#hud:not(.hidden)'); await g.waitForSelector('#hud:not(.hidden)'); await a.waitForTimeout(1500);
+await a.tap('#helpBtn'); out.label = await a.textContent('#quitBtn');
+await a.tap('#quitBtn'); out.armedLabel = await a.textContent('#quitBtn'); out.stillInMission = await a.evaluate(() => !!window.__game.room);
+await a.screenshot({ path: '/tmp/heavenascenders-quit.png' });
+await a.waitForTimeout(3300); out.disarms = (await a.textContent('#quitBtn')) === out.label;
+await a.tap('#quitBtn'); await a.tap('#quitBtn');
+out.hostOnTitle = await a.waitForSelector('#landing:not(.hidden)', { timeout: 4000 }).then(() => true, () => false); out.menuClosed = !(await a.isVisible('#help'));
+await g.waitForTimeout(1500);
+out.guest = await g.evaluate(() => { const r = window.__game.room, s = r.state; return { phase: s.phase, players: s.players.size, isHost: s.hostId === r.sessionId }; });
+await g.keyboard.press('Escape'); out.escOpensMenu = await g.isVisible('#help');
+console.log(JSON.stringify(out)); console.log('errors:', errors.length ? errors.join('\n') : 'none'); await b.close();

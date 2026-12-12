@@ -150,7 +150,7 @@ $('tutEnd').onclick = () => { room?.send('lobby'); sfx.ui(); };
 const TUT: Record<(typeof TUTORIAL_STEPS)[number], { title: string; touch: string; desk: string }> = {
   move: { title: 'Move', touch: 'Drag the <b>left stick</b> and walk into the green ring.', desk: 'Use <b>W A S D</b> to walk into the green ring.' },
   dive: { title: 'Dive', touch: 'Tap <b>Dive</b> twice. It launches you where you are moving — great for dodging, terrible near edges.', desk: 'Press <b>Space</b> twice. It launches you where you are moving — great for dodging, terrible near edges.' },
-  shoot: { title: 'Aim and fire', touch: 'Hold the <b>right stick</b> toward the cherubs: it aims and fires for as long as you hold it. ⟳ reloads.', desk: 'Aim with the <b>mouse</b> and hold the <b>left button</b> to shoot the cherubs. <b>R</b> reloads.' },
+  shoot: { title: 'Aim and fire', touch: 'Hold the <b>right stick</b> toward the cherubs: it aims and fires for as long as you hold it. <b>Reload</b> refills your magazine.', desk: 'Aim with the <b>mouse</b> and hold the <b>left button</b> to shoot the cherubs. <b>R</b> reloads.' },
   flask: { title: 'Ambrosia Flask', touch: 'You are hurt. Tap <b>Flask</b> and stay out of trouble for 1.2 seconds to heal to full.', desk: 'You are hurt. Press <b>Q</b> and stay out of trouble for 1.2 seconds to heal to full.' },
   wrath: { title: 'Miracle: Wrath Bomb', touch: 'Aim at the cherubs, tap <b>Miracle</b>, then tap <b>◀ ▶ ◀</b>. The beacon is thrown where you aim.', desk: 'Point at the cherubs, hold <b>Shift</b> and tap <b>◀ ▶ ◀</b> (arrows or A D A).' },
   smite: { title: 'Miracle: Smite Beam', touch: 'Aim at the golem, tap <b>Miracle</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!', desk: 'Point at the golem, hold <b>Shift</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!' },
@@ -218,8 +218,21 @@ document.addEventListener('pointerdown', (e) => {
 
 // ---- how to play: one overlay, reachable from every screen
 $('helpMir').innerHTML = MIRACLES.map((m) => `<tr><td>${m.name}</td><td>${m.combo.map((d) => ARROW[d]).join('')}</td><td>${m.blurb}</td></tr>`).join('');
+// Leaving from the menu takes two taps, so a stray touch mid-fight cannot throw you out.
+let quitArmed = 0;
+function drawQuit() {
+  const st = room?.state, armed = Date.now() < quitArmed;
+  show('quitBtn', !!room);
+  $('quitBtn').textContent = armed ? 'Tap again to leave' : st?.phase === 'lobby' ? 'Leave lobby' : st?.tutorial ? 'Leave training' : 'Leave mission';
+  $('quitBtn').classList.toggle('armed', armed);
+}
+$('quitBtn').onclick = () => {
+  if (Date.now() < quitArmed) { quitArmed = 0; soloPractice = false; show('help', false); $('leave').click(); return; }
+  quitArmed = Date.now() + 3000; drawQuit(); setTimeout(drawQuit, 3050); sfx.ui();
+};
+addEventListener('keydown', (e) => { if (e.code === 'Escape') $('helpBtn').click(); });
 const mirsVisible = () => !$('help').classList.contains('hidden') && !$('helpMirs').classList.contains('hidden');
-$('helpBtn').onclick = () => { show('help', $('help').classList.contains('hidden')); sfx.ui(); if (mirsVisible()) startMiraclePreviews($('helpMirs'), mirsVisible); };
+$('helpBtn').onclick = () => { show('help', $('help').classList.contains('hidden')); quitArmed = 0; drawQuit(); sfx.ui(); if (mirsVisible()) startMiraclePreviews($('helpMirs'), mirsVisible); };
 $('helpClose').onclick = () => show('help', false);
 
 // ---- enemy gallery: portraits are rendered once from the real models, on first open

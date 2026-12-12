@@ -35,7 +35,7 @@ Hold the phone in landscape. "Add to Home Screen" gives you full-screen.
 | Move | WASD | Left stick |
 | Aim / fire | Mouse / left button | Right stick (fires for as long as you hold it) |
 | Dive | Space | Dive button |
-| Reload | R | ⟳ button |
+| Reload | R | Reload button |
 | Ambrosia Flask (full heal, 1.2 s drink) | Q | Flask button |
 | Miracles | Hold Shift, tap the combo on arrows/WASD; thrown at the cursor | Tap Miracle, then tap the arrow pad or swipe (one direction per stroke); thrown where you aim |
 

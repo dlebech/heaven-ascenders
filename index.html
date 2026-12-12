@@ -13,7 +13,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="corner">
-  <button id="helpBtn" class="iconbtn" aria-label="How to play">?</button>
+  <button id="helpBtn" class="iconbtn" aria-label="Menu: how to play, enemies, miracles, leave">⚙</button>
   <button id="fsBtn" class="iconbtn" aria-label="Toggle full screen">⛶</button>
   <button id="mute" class="iconbtn" aria-label="Toggle sound">♪</button>
 </div>
@@ -83,7 +83,7 @@
     <div id="zoneR" class="zone"><div class="stick"><i></i></div></div>
     <button id="btnMiracle" class="tbtn gold">Miracle</button>
     <button id="btnDive" class="tbtn">Dive</button>
-    <button id="btnReload" class="tbtn sm">⟳</button>
+    <button id="btnReload" class="tbtn sm txt">Reload</button>
     <button id="btnFlask" class="tbtn sm green">Flask</button>
     <div id="swipepad" class="hidden">
       <div class="dpad">
@@ -107,13 +107,13 @@
 
 <div id="help" class="screen hidden">
   <div class="card wide">
-    <div class="lobbyhead"><div class="seg tabs" id="helpTabs"><button class="on" data-tab="how">How to play</button><button data-tab="foes">Enemies</button><button data-tab="mirs">Miracles</button></div><button id="helpClose" class="btn ghost">Close</button></div>
+    <div class="lobbyhead"><div class="seg tabs" id="helpTabs"><button class="on" data-tab="how">How to play</button><button data-tab="foes">Enemies</button><button data-tab="mirs">Miracles</button></div><button id="quitBtn" class="btn ghost danger hidden">Leave mission</button><button id="helpClose" class="btn ghost">Close</button></div>
     <div id="helpFoes" class="gallery hidden"></div>
     <div id="helpMirs" class="gallery hidden"></div>
     <div id="helpHow">
     <div class="howgrid">
       <div><b>Mission</b><br/>Stand in the blue rings to activate every Ascension Beacon (enemies in the ring stall it), then hold the golden beam in the centre for 20 seconds. Friendly fire is <b>on</b>. The edge is <b>real</b>.</div>
-      <div><b>Touch</b><br/>Left stick moves. Right stick aims and fires while you hold it. <b>Dive</b> dodges, <b>Flask</b> heals to full (1.2s, do not get hit), ⟳ reloads.<br/>Tap <b>Miracle</b>, then tap or swipe the combo; it is thrown where you aim.</div>
+      <div><b>Touch</b><br/>Left stick moves. Right stick aims and fires while you hold it. <b>Dive</b> dodges, <b>Flask</b> heals to full (1.2s, do not get hit), <b>Reload</b> refills your magazine.<br/>Tap <b>Miracle</b>, then tap or swipe the combo; it is thrown where you aim.</div>
       <div><b>Desktop</b><br/>WASD move · Mouse aim and fire · Space dive · R reload · Q flask<br/>Hold <kbd>Shift</kbd> and tap the combo on arrows or WASD; it is thrown at the cursor.</div>
     </div>
     <table id="helpMir"></table>
