@@ -50,6 +50,13 @@ export const PLAYER = {
 };
 
 export const enum EnemyType { Cherub = 0, Spitter = 1, Golem = 2, Weaver = 3 }
+/** Enemy gallery text (index = EnemyType). Numbers quoted here come from ENEMY and server/Game.ts. */
+export const ENEMY_INFO = [
+  { model: 'cherub', role: 'Swarm', threat: 1, does: 'Rushes you in packs and nibbles for 7 a bite. Dies to a stiff breeze.', tip: 'Bullets shove them, so sweep them off the edge. A Sanctuary Dome flings them away.' },
+  { model: 'seraphim', role: 'Ranged', threat: 2, does: 'Keeps its distance, strafes, and spits a slow orb (14 damage) every couple of seconds, aimed where you are heading.', tip: 'Sidestep the orbs or stand in a Sanctuary Dome, which eats them. Cover blocks work too.' },
+  { model: 'golem', role: 'Tank', threat: 4, does: 'Lands with a shockwave, shrugs off 60% of bullet damage, punches for 22 and winds up a charge that hits for 34 and launches you. The charge smashes blocks and its own allies.', tip: 'Dive sideways when it locks on. Bait it into a pillar or let the charge finish: while stunned it takes full damage. Smite Beam it, or let it run off the edge.' },
+  { model: 'weaver', role: 'Support', threat: 3, does: 'Hangs back and alternates two spells: summoning three cherubs, and shielding every nearby enemy for 7 seconds (golems get a thicker shield).', tip: 'Kill it first. Shields pop under fire or explosions, and a Weaver never shields another Weaver.' },
+] as const;
 export const ENEMY_NAMES = ['Cherub Swarmer', 'Seraphim Spitter', 'Gilded Golem', 'Halo Weaver'];
 export const ENEMY = [
   { radius: 0.42, hp: 22, speed: 7.0, mass: 1, cost: 1 },

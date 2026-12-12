@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { Client, type Room } from '@colyseus/sdk';
 import { Renderer3D } from './render.ts';
-import { loadModels } from './models.ts';
+import { loadModels, makeModel, type ModelName } from './models.ts';
 import { Input, IS_TOUCH } from './input.ts';
 // @ts-ignore plain JS module (Web Audio synth)
 import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
-import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, type Dir } from '../shared/constants.ts';
+import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, ENEMY, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, type Dir } from '../shared/constants.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
@@ -219,6 +219,45 @@ document.addEventListener('pointerdown', (e) => {
 $('helpMir').innerHTML = MIRACLES.map((m) => `<tr><td>${m.name}</td><td>${m.combo.map((d) => ARROW[d]).join('')}</td><td>${m.blurb}</td></tr>`).join('');
 $('helpBtn').onclick = () => { show('help', $('help').classList.contains('hidden')); sfx.ui(); };
 $('helpClose').onclick = () => show('help', false);
+
+// ---- enemy gallery: portraits are rendered once from the real models, on first open
+let foesBuilt = false;
+function portrait(name: ModelName, r: THREE.WebGLRenderer): string {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8fa6c8, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff2d6, 2.2); sun.position.set(3, 6, 5); scene.add(sun);
+  const m = makeModel(name); m.rotation.y = -0.55; scene.add(m);
+  const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const rad = Math.max(size.x, size.y, size.z) * 0.62;
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  const dist = rad / Math.tan((15 * Math.PI) / 180);
+  cam.position.set(c.x, c.y + dist * 0.32, c.z + dist); cam.lookAt(c);
+  r.render(scene, cam);
+  return r.domElement.toDataURL('image/png');
+}
+function buildFoes() {
+  if (foesBuilt) return;
+  foesBuilt = true;
+  let r: THREE.WebGLRenderer | null = null;
+  try { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(256, 256, false); r.setClearColor(0x000000, 0); } catch { r = null; }
+  const maxHp = Math.max(...ENEMY.map((e) => e.hp)), maxSp = Math.max(...ENEMY.map((e) => e.speed));
+  $('helpFoes').innerHTML = ENEMY_INFO.map((f, i) => {
+    let img = '';
+    try { if (r) img = `<img alt="" src="${portrait(f.model as ModelName, r)}"/>`; } catch { /* portrait is optional */ }
+    const e = ENEMY[i];
+    return `<div class="foe"><div class="foepic">${img}</div><div class="foetxt">
+      <div class="foehead"><b>${ENEMY_NAMES[i]}</b><span class="role">${f.role}</span><span class="threat" title="Threat">${'◆'.repeat(f.threat)}<i>${'◆'.repeat(4 - f.threat)}</i></span></div>
+      <div class="foestats"><span>Health ${e.hp}<u><s style="width:${Math.max(4, (e.hp / maxHp) * 100)}%"></s></u></span><span>Speed<u><s style="width:${(e.speed / maxSp) * 100}%"></s></u></span></div>
+      <p>${f.does}</p><p class="tip"><b>Counter:</b> ${f.tip}</p></div></div>`;
+  }).join('');
+  r?.dispose();
+}
+$('helpTabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  const foes = (b as HTMLElement).dataset.tab === 'foes';
+  $('helpTabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  if (foes) buildFoes();
+  show('helpFoes', foes); show('helpHow', !foes); sfx.ui();
+}));
 $('help').addEventListener('pointerdown', (e) => { if (e.target === $('help')) show('help', false); });
 
 // ---- host mission options

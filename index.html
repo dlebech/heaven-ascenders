@@ -107,13 +107,16 @@
 
 <div id="help" class="screen hidden">
   <div class="card wide">
-    <div class="lobbyhead"><h2 class="logo sm">How to <span>play</span></h2><button id="helpClose" class="btn ghost">Close</button></div>
+    <div class="lobbyhead"><div class="seg tabs" id="helpTabs"><button class="on" data-tab="how">How to play</button><button data-tab="foes">Enemies</button></div><button id="helpClose" class="btn ghost">Close</button></div>
+    <div id="helpFoes" class="hidden"></div>
+    <div id="helpHow">
     <div class="howgrid">
       <div><b>Mission</b><br/>Stand in the blue rings to activate every Ascension Beacon (enemies in the ring stall it), then hold the golden beam in the centre for 20 seconds. Friendly fire is <b>on</b>. The edge is <b>real</b>.</div>
       <div><b>Touch</b><br/>Left stick moves. Right stick aims and fires while you hold it. <b>Dive</b> dodges, <b>Flask</b> heals to full (1.2s, do not get hit), ⟳ reloads.<br/>Tap <b>Miracle</b>, then tap or swipe the combo; it is thrown where you aim.</div>
       <div><b>Desktop</b><br/>WASD move · Mouse aim and fire · Space dive · R reload · Q flask<br/>Hold <kbd>Shift</kbd> and tap the combo on arrows or WASD; it is thrown at the cursor.</div>
     </div>
     <table id="helpMir"></table>
+    </div>
   </div>
 </div>
 

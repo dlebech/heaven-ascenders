@@ -244,3 +244,27 @@ body.training #toasts { top: 52%; }
   #landing .rooms { grid-column: 2; grid-row: 5 / span 2; max-height: 96px; }
   #landing .err { grid-column: 1 / -1; margin-top: 4px; }
 }
+
+/* ---------- enemy gallery (help overlay) ---------- */
+#help .card { max-height: calc(100dvh - 16px); overflow-y: auto; }
+.seg.tabs { display: inline-flex; flex: 0 1 auto; }
+.seg.tabs button { padding: 7px 14px; font-size: 14px; white-space: nowrap; }
+#helpFoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+#helpFoes.hidden { display: none; }
+.foe { display: flex; gap: 10px; background: #f3f6fb; border: 1px solid #dde4f0; border-radius: 12px; padding: 8px 10px; text-align: left; }
+.foepic { flex: 0 0 84px; height: 84px; border-radius: 10px; background: radial-gradient(circle at 50% 35%, #cfe6ff, #8fb8e8); display: grid; place-items: center; overflow: hidden; }
+.foepic img { width: 100%; height: 100%; object-fit: contain; }
+.foetxt { min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink2); }
+.foetxt p { margin: 4px 0 0; }
+.foetxt .tip b { color: var(--ink); }
+.foehead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.foehead b { font-size: 15px; color: var(--ink); }
+.foehead .role { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; background: var(--ink); color: #fff; border-radius: 6px; padding: 1px 6px; }
+.foehead .threat { margin-left: auto; color: #d9534f; font-size: 11px; letter-spacing: 1px; }
+.foehead .threat i { color: #cdd6e4; font-style: normal; }
+.foestats { display: flex; gap: 12px; margin-top: 3px; font-size: 11px; font-weight: 700; color: var(--ink); }
+.foestats span { flex: 1; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.foestats u { flex: 1; height: 5px; border-radius: 3px; background: #dde4f0; text-decoration: none; overflow: hidden; }
+.foestats s { display: block; height: 100%; background: var(--gold); text-decoration: none; }
+@media (max-width: 640px) { #helpFoes { grid-template-columns: 1fr; } }
+@media (max-height: 430px) { #helpFoes { gap: 6px; margin-top: 6px; } .foe { padding: 5px 8px; } .foepic { flex-basis: 64px; height: 64px; } .foetxt { font-size: 11.5px; line-height: 1.3; } .foetxt p { margin-top: 2px; } }
