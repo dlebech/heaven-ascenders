@@ -1,7 +1,7 @@
 // Headless playtest: opens N browser pages, creates + joins a lobby, ascends, plays with simple bot input, screenshots.
 import { chromium } from 'playwright';
 const URL = process.env.URL || 'http://localhost:5173';
-const OUT = process.env.OUT || '/tmp/claude-1000/s/819919983985/scratchpad/shots';
+const OUT = process.env.OUT || '/tmp/heavenascenders-shots';
 const N = Number(process.env.N || 1);
 const SECS = Number(process.env.SECS || 30);
 const MOBILE = process.env.MOBILE === '1';

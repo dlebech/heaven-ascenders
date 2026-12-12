@@ -1,7 +1,7 @@
 // Real-input test: keyboard/mouse on desktop page, touch gestures on a mobile page, then return-to-lobby.
 import { chromium } from 'playwright';
 const URL = process.env.URL || 'http://localhost:5173';
-const OUT = process.env.OUT || '/tmp/claude-1000/s/819919983985/scratchpad/shotsi';
+const OUT = process.env.OUT || '/tmp/heavenascenders-shotsi';
 import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
 const errors = [];

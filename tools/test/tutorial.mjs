@@ -1,7 +1,7 @@
 // Walks the whole Training Grounds sequence in a headless browser (phone viewport) and screenshots each step.
 import { chromium } from 'playwright';
 const URL = process.env.URL || 'http://localhost:5173';
-const OUT = process.env.OUT || '/tmp/claude-1000/s/819919983985/scratchpad/shotst';
+const OUT = process.env.OUT || '/tmp/heavenascenders-shotst';
 import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] });
 const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
