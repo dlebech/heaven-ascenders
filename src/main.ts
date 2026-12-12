@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Client, type Room } from '@colyseus/sdk';
 import { Renderer3D } from './render.ts';
 import { loadModels, makeModel, type ModelName } from './models.ts';
+import { startMiraclePreviews } from './gallery.ts';
 import { Input, IS_TOUCH } from './input.ts';
 // @ts-ignore plain JS module (Web Audio synth)
 import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
@@ -217,7 +218,8 @@ document.addEventListener('pointerdown', (e) => {
 
 // ---- how to play: one overlay, reachable from every screen
 $('helpMir').innerHTML = MIRACLES.map((m) => `<tr><td>${m.name}</td><td>${m.combo.map((d) => ARROW[d]).join('')}</td><td>${m.blurb}</td></tr>`).join('');
-$('helpBtn').onclick = () => { show('help', $('help').classList.contains('hidden')); sfx.ui(); };
+const mirsVisible = () => !$('help').classList.contains('hidden') && !$('helpMirs').classList.contains('hidden');
+$('helpBtn').onclick = () => { show('help', $('help').classList.contains('hidden')); sfx.ui(); if (mirsVisible()) startMiraclePreviews($('helpMirs'), mirsVisible); };
 $('helpClose').onclick = () => show('help', false);
 
 // ---- enemy gallery: portraits are rendered once from the real models, on first open
@@ -252,9 +254,7 @@ function buildFoes() {
   }).join('');
   $('helpMirs').innerHTML = MIRACLE_INFO.map((f, i) => {
     const m = MIRACLES[i];
-    let img = '';
-    try { if (r) img = `<img alt="" src="${portrait(f.model as ModelName, r, m.color)}"/>`; } catch { /* portrait is optional */ }
-    return `<div class="foe"><div class="foepic" style="background: radial-gradient(circle at 50% 40%, #fff, ${m.color})">${img}</div><div class="foetxt">
+    return `<div class="foe mir"><div class="foepic live" style="background: radial-gradient(circle at 50% 40%, #fff, ${m.color})"><canvas data-miracle="${i}"></canvas></div><div class="foetxt">
       <div class="foehead"><b>${m.name}</b><span class="role">${f.role}</span><span class="combo">${m.combo.map((d) => ARROW[d]).join('')}</span></div>
       <div class="foestats"><span class="plain">Cooldown ${m.cooldown}s</span><span class="plain">Radius ${m.radius} m</span>${f.dmg ? `<span class="plain">Damage ${f.dmg}</span>` : m.duration ? `<span class="plain">Lasts ${m.duration}s</span>` : ''}</div>
       <p>${f.does}</p><p class="tip"><b>Use it:</b> ${f.tip}</p></div></div>`;
@@ -266,6 +266,7 @@ $('helpTabs').querySelectorAll('button').forEach((b) => b.addEventListener('clic
   $('helpTabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
   if (tab !== 'how') buildFoes();
   show('helpFoes', tab === 'foes'); show('helpMirs', tab === 'mirs'); show('helpHow', tab === 'how'); sfx.ui();
+  if (tab === 'mirs') startMiraclePreviews($('helpMirs'), mirsVisible);
 }));
 $('help').addEventListener('pointerdown', (e) => { if (e.target === $('help')) show('help', false); });
 
