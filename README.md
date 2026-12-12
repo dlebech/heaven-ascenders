@@ -61,6 +61,19 @@ docker run -p 2567:2567 heavenascenders     # http://localhost:2567
 
 Without Docker: `npm run build && npm start` (honours `PORT`). Rooms live in memory in a single process, so run one instance.
 
+### Render
+
+Create a **Web Service** from the repository with the Node runtime. Render's defaults work as they are; no `render.yaml` is needed:
+
+| Setting | Value |
+|---|---|
+| Build command | `npm install && npm run build` |
+| Start command | `npm run start` |
+
+- Node 26 is picked up from `.node-version`, and the server listens on the `PORT` Render provides.
+- If the build fails with `vite: not found`, dev dependencies were skipped: use `npm install --include=dev && npm run build`.
+- Keep it to one instance. On the free plan the service sleeps when idle, so the first visitor waits for a cold start and open lobbies are lost when it sleeps.
+
 ## Project layout
 
 ```
