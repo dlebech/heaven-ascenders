@@ -5,7 +5,7 @@ import { loadModels } from './models.ts';
 import { Input, IS_TOUCH } from './input.ts';
 // @ts-ignore plain JS module (Web Audio synth)
 import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
-import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, type Dir } from '../shared/constants.ts';
+import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, type Dir } from '../shared/constants.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
@@ -102,9 +102,17 @@ async function enter(make: () => Promise<Room<any>>) {
       landErr('');
     }
     room = r; myId = r.sessionId;
+    if ((r as any).reconnection) { (r as any).reconnection.maxRetries = 60; (r as any).reconnection.minUptime = 1000; }   // keep trying for the whole 3-minute seat hold
     r.onMessage('fx', onFx);
     r.onMessage('toast', (m: string) => toast(m));
-    r.onLeave(() => { if (room === r) { room = null; lastPhase = ''; setScreen('landing'); landErr('Disconnected from lobby.'); refreshRooms(); } });
+    r.onLeave(() => {
+      if (room !== r) return;
+      const code = r.state?.code ?? '', wasPractice = !!r.state?.tutorial && soloPractice;
+      room = null; lastPhase = ''; setScreen('landing'); refreshRooms();
+      if (leftOnPurpose || wasPractice || !code) landErr('');
+      else { codeEl.value = code; landErr(`Disconnected. Tap Join to return to lobby ${code}.`); }
+      leftOnPurpose = false;
+    });
     r.onError((_c: number, m?: string) => console.warn('room error', m));
     (r as any).onDrop?.(() => toast('Connection lost — reconnecting…', 'red'));
     (r as any).onReconnect?.(() => toast('Reconnected'));
@@ -114,8 +122,10 @@ async function enter(make: () => Promise<Room<any>>) {
       : e?.message?.includes('locked') || e?.message?.includes('full') ? 'That lobby is full or already in a mission.' : 'Could not join: ' + (e?.message ?? e));
   } finally { setJoining(false); }
 }
+let soloPractice = false, leftOnPurpose = false;
+$('practice').onclick = () => { soloPractice = true; enter(() => client.create('heaven', { ...profile(), practice: true })).then(() => { if (!room) soloPractice = false; }); };
 const join = (roomId: string) => enter(() => client.joinById(roomId, profile()));
-$('create').onclick = () => enter(() => client.create('heaven', profile()));
+$('create').onclick = () => { soloPractice = false; return enter(() => client.create('heaven', profile())); };
 $('join').onclick = async () => {
   const code = codeEl.value.trim().toUpperCase();
   if (code.length !== 4) return landErr('Enter a 4-letter lobby code.');
@@ -131,6 +141,36 @@ nameEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameEl.blur()
 $('leave').onclick = () => { const r = room; room = null; r?.leave(); lastPhase = ''; setScreen('landing'); refreshRooms(); };
 $('ready').onclick = () => { const me = room?.state.players.get(myId); room?.send('ready', !me?.ready); sfx.ui(); };
 $('ascend').onclick = () => { room?.send('start'); sfx.ui(); };
+$('train').onclick = () => { room?.send('start', { tutorial: true }); sfx.ui(); };
+$('tutSkip').onclick = () => { room?.send('tskip'); sfx.ui(); };
+$('tutEnd').onclick = () => { room?.send('lobby'); sfx.ui(); };
+
+// ---- Training Grounds: one line of instruction per step, worded for the device in hand
+const TUT: Record<(typeof TUTORIAL_STEPS)[number], { title: string; touch: string; desk: string }> = {
+  move: { title: 'Move', touch: 'Drag the <b>left stick</b> and walk into the green ring.', desk: 'Use <b>W A S D</b> to walk into the green ring.' },
+  dive: { title: 'Dive', touch: 'Tap <b>Dive</b> twice. It launches you where you are moving — great for dodging, terrible near edges.', desk: 'Press <b>Space</b> twice. It launches you where you are moving — great for dodging, terrible near edges.' },
+  shoot: { title: 'Aim and fire', touch: 'Hold the <b>right stick</b> toward the cherubs: it aims and fires for as long as you hold it. ⟳ reloads.', desk: 'Aim with the <b>mouse</b> and hold the <b>left button</b> to shoot the cherubs. <b>R</b> reloads.' },
+  flask: { title: 'Ambrosia Flask', touch: 'You are hurt. Tap <b>Flask</b> and stay out of trouble for 1.2 seconds to heal to full.', desk: 'You are hurt. Press <b>Q</b> and stay out of trouble for 1.2 seconds to heal to full.' },
+  wrath: { title: 'Miracle: Wrath Bomb', touch: 'Aim at the cherubs, tap <b>Miracle</b>, then tap <b>◀ ▶ ◀</b>. The beacon is thrown where you aim.', desk: 'Point at the cherubs, hold <b>Shift</b> and tap <b>◀ ▶ ◀</b> (arrows or A D A).' },
+  smite: { title: 'Miracle: Smite Beam', touch: 'Aim at the golem, tap <b>Miracle</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!', desk: 'Point at the golem, hold <b>Shift</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!' },
+  dome: { title: 'Miracle: Sanctuary Dome', touch: 'The seraphim are spitting orbs. Dial <b>▼ ◀ ▲ ▶</b> near yourself and stand inside the dome.', desk: 'The seraphim are spitting orbs. Hold <b>Shift</b>, dial <b>▼ ◀ ▲ ▶</b> near yourself and stand inside the dome.' },
+  bell: { title: 'Miracle: Resurrection Bell', touch: 'Dial <b>▲ ▼ ▶ ◀ ▲</b>. The bell revives fallen teammates and crushes whatever is under it — try the cherubs.', desk: 'Hold <b>Shift</b> and dial <b>▲ ▼ ▶ ◀ ▲</b>. The bell revives fallen teammates and crushes whatever is under it — try the cherubs.' },
+  beacon: { title: 'Ascension Beacon', touch: 'Stand in the blue ring until the beacon lights. In a mission, enemies inside the ring stall it.', desk: 'Stand in the blue ring until the beacon lights. In a mission, enemies inside the ring stall it.' },
+  free: { title: 'Free practice', touch: 'Training complete! Small waves keep coming and nobody can die here. Tap <b>End training</b> when ready.', desk: 'Training complete! Small waves keep coming and nobody can die here. Click <b>End training</b> when ready.' },
+};
+let lastTut = -2;
+function drawTutorial(st: any) {
+  const on = !!st.tutorial;
+  const key = on ? st.tstep : -1;
+  if (key === lastTut) return;
+  lastTut = key;
+  show('tut', on); $('topmid').classList.toggle('training', on); document.body.classList.toggle('training', on);
+  show('mercies', !on);
+  if (!on) return;
+  const step = TUT[TUTORIAL_STEPS[st.tstep]];
+  $('tutHint').innerHTML = `<small>Training ${st.tstep + 1}/${TUTORIAL_STEPS.length} · ${step.title}</small>${IS_TOUCH ? step.touch : step.desk}`;
+  show('tutSkip', st.tstep < TUTORIAL_STEPS.length - 1);
+}
 $('toLobby').onclick = () => { room?.send('lobby'); sfx.ui(); };
 $('mute').onclick = () => { initAudio(); setMuted(!isMuted()); $('mute').classList.toggle('off', isMuted()); };
 // ---- invite link: works on plain http too (the async clipboard API needs https)
@@ -214,10 +254,10 @@ function drawLobby(st: any) {
     [...seg.children].forEach((b, i) => b.classList.toggle('on', i === val));
   }
   const len = LENGTHS[st.length] ?? LENGTHS[1], dif = DIFFICULTIES[st.difficulty] ?? DIFFICULTIES[1];
-  show('ascend', amHost); show('ready', !amHost);
+  show('ascend', amHost); show('ready', !amHost); show('train', amHost);
   $('ready').textContent = me?.ready ? 'Ready ✓' : 'Ready up';
   $('ready').classList.toggle('on', !!me?.ready);
-  $<HTMLButtonElement>('ascend').disabled = !allReady;
+  $<HTMLButtonElement>('ascend').disabled = !allReady; $<HTMLButtonElement>('train').disabled = !allReady;
   $('lobbyHint').textContent = amHost
     ? (allReady ? `${n === 1 ? 'Solo ascension (fewer foes).' : n + ' Ascenders assembled.'} ${len.beacons} beacons, ${dif.name.toLowerCase()} resistance.` : 'Waiting for everyone to ready up…')
     : `Waiting for the host to Ascend… (${len.name}, ${dif.name})`;
@@ -333,11 +373,13 @@ function drawHud(st: any) {
   let done = 0, total = 0, prog = 0;
   st.objectives.forEach((o: any) => { total++; if (o.active) done++; else prog = Math.max(prog, o.progress); });
   let obj: string, bar: number;
-  if (st.stage === 0) { obj = `Activate Ascension Beacons  ${done}/${total}`; bar = prog; }
+  drawTutorial(st);
+  if (st.tutorial) { obj = `Training ${st.tstep + 1}/${TUTORIAL_STEPS.length}: ${TUT[TUTORIAL_STEPS[st.tstep]].title}`; bar = Math.max(prog, st.tstep / (TUTORIAL_STEPS.length - 1)); }
+  else if (st.stage === 0) { obj = `Activate Ascension Beacons  ${done}/${total}`; bar = prog; }
   else { obj = `HOLD THE GOLDEN BEAM  ${Math.ceil((1 - st.extract) * EXTRACT_SECONDS)}s`; bar = st.extract; }
   if (obj !== lastObj) { lastObj = obj; $('objective').textContent = obj; }
   ($('objbar').firstElementChild as HTMLElement).style.width = bar * 100 + '%';
-  if (st.wave !== lastWave) { lastWave = st.wave; $('wave').textContent = 'Wave ' + st.wave; }
+  if (st.wave !== lastWave) { lastWave = st.wave; $('wave').textContent = st.tutorial ? 'Training Grounds' : 'Wave ' + st.wave; }
   if (st.mercies !== lastMerc) { lastMerc = st.mercies; $('mercies').textContent = 'Mercies ' + ('✦'.repeat(st.mercies) || '—'); }
 
   // team
@@ -372,6 +414,7 @@ function drawHud(st: any) {
 
   // off-screen objective markers
   let mi = 0;
+  if (st.tutorial && st.markR > 0) marker(mi++, st.markX, st.markZ, 'blue', '➤');
   if (st.stage === 0) st.objectives.forEach((o: any) => { if (!o.active) marker(mi++, o.x, o.z, 'blue', '➤'); });
   else marker(mi++, 0, 0, '', '➤');
   for (let i = mi; i < markerEls.length; i++) markerEls[i].style.display = 'none';
@@ -437,7 +480,9 @@ function onFx(m: [string, number, number, number, number | string]) {
     case 'throw': sfx.throw_(v); break;
     case 'arm': sfx.chime(v); if (a === MiracleKind.Smite) sfx.beamCharge(v, MIRACLES[1].telegraph); if (a === MiracleKind.Dome) sfx.dome(v); break;
     case 'beacon': sfx.beacon(); toast('Ascension Beacon activated!', 'gold'); break;
-    case 'wave': sfx.wave(); break;
+    case 'wave': if (!room?.state.tutorial) sfx.wave(); break;
+    case 'tdone': sfx.chime(1); toast('Nicely done ✓', 'gold'); break;
+    case 'tstep': sfx.ui(); break;
     case 'guard': toast('Beacon guardians incoming — hold the ring!'); break;
     case 'extract': sfx.horn(); toast('THE GOLDEN BEAM DESCENDS — hold the centre!', 'gold'); break;
     case 'mercy': toast(`Divine Mercy! Squad revived (${a} left)`, 'gold'); sfx.chime(1); break;
@@ -457,6 +502,7 @@ function setScreen(s: Screen) {
   show('touch', IS_TOUCH && s === 'game');
   input.enabled = s === 'game';
   if (s !== 'game') input.setDial(false);
+  if (s !== 'game') { document.body.classList.remove('training'); lastTut = -2; }
   render.menuMode = s === 'landing' || s === 'lobby' || s === 'loading';
   if (s === 'landing') refreshRooms();
   if (s === 'game') { lastAmmo = lastHp = lastWave = lastMerc = lastFlask = -1; lastObj = ''; teamKey = ''; }
@@ -479,8 +525,11 @@ function frame(tNow: number) {
   if (st) {
     if (st.phase !== lastPhase) {
       lastPhase = st.phase;
-      if (st.phase === 'lobby') setScreen('lobby');
-      else if (st.phase === 'playing') { setScreen('game'); toast('Ascend! Activate the beacons.', 'gold'); sfx.horn(); }
+      if (st.phase === 'lobby') {
+        if (soloPractice) { soloPractice = false; $('leave').click(); return; }   // solo training ends back at the title screen
+        setScreen('lobby');
+      }
+      else if (st.phase === 'playing') { setScreen('game'); lastTut = -2; toast(st.tutorial ? 'Welcome to the Training Grounds' : 'Ascend! Activate the beacons.', 'gold'); sfx.horn(); }
       else if (st.phase === 'ended') { endAt = tNow + (st.result === 'win' ? 2200 : 1400); input.enabled = false; }
     }
     if (st.phase === 'ended' && screen !== 'summary' && tNow >= endAt) { drawSummary(st); setScreen('summary'); }
@@ -512,7 +561,7 @@ function frame(tNow: number) {
     if (input.dialing && !st.players.get(myId)?.alive) input.setDial(false);
     drawHud(st);
   }
-  const music = screen === 'game' && st?.phase === 'playing' ? (st.stage === 1 ? 2 : 1) : 0;
+  const music = screen === 'game' && st?.phase === 'playing' ? (st.tutorial ? (st.tstep === TUTORIAL_STEPS.length - 1 ? 1 : 0) : st.stage === 1 ? 2 : 1) : 0;
   if (music !== lastMusic) { lastMusic = music; setMusicLevel(music); }
   render.sync(st ?? EMPTY, myId, dt, localRot);
   show('rotate', IS_TOUCH && innerHeight > innerWidth && (screen === 'game' || screen === 'lobby'));

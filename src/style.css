@@ -210,3 +210,37 @@ body.touch #toasts { top: 24%; }
 #btnMiracle { z-index: 5; }
 #touch.dialing #btnMiracle { background: rgba(27, 42, 74, 0.8); color: #fff; }
 @media (max-height: 430px) { .screen { padding-top: 6px; } #lobby .card { margin-top: 30px; } }
+
+/* ---------- training grounds ---------- */
+.btn.slim { margin-top: 8px; font-size: 16px; padding: 9px; }
+.btn.slim small { font-weight: 600; font-size: 12px; color: var(--ink2); margin-left: 6px; }
+.btn.narrow { width: auto; flex: 0 0 auto; padding-left: 18px; padding-right: 18px; font-size: 16px; }
+#tut { margin-top: 6px; pointer-events: auto; }
+#tutHint { background: rgba(27, 42, 74, 0.86); color: #fff; border-radius: 12px; padding: 7px 14px; font-size: clamp(12px, 1.8vw, 15px); font-weight: 600; line-height: 1.35; text-shadow: none; white-space: normal; }
+#tutHint b { color: var(--gold2); }
+.tutbtns { display: flex; gap: 6px; justify-content: center; margin-top: 5px; }
+.tutbtns .btn { background: rgba(255, 253, 247, 0.92); font-size: 12px; padding: 4px 10px; }
+#topmid.training { max-width: min(560px, 52vw); }
+body.touch #topmid.training #objective { white-space: normal; }
+
+#topmid.training { top: calc(48px + var(--safe-t)); max-width: min(620px, 62vw); width: max-content; }
+#topmid.training #objective, #topmid.training #objbar, #topmid.training #wave { display: none; }
+#tutHint small { display: block; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold2); margin-bottom: 2px; }
+body.training #toasts { top: 52%; }
+
+/* landscape phones: keep the whole title card on one screen (two columns) */
+@media (max-height: 430px) and (min-width: 600px) {
+  #landing .card { width: min(720px, 100%); display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; align-items: start; padding: 10px 16px; }
+  #landing .logo { grid-column: 1 / -1; font-size: 26px; }
+  #landing .tag { grid-column: 1 / -1; margin: 0 0 6px; font-size: 13px; }
+  #landing .field { margin-bottom: 6px; grid-column: 1; }
+  #landing input { padding: 7px 10px; font-size: 15px; }
+  #landing .swatches button { max-width: 34px; }
+  #landing #create { grid-column: 1; }
+  #landing #practice { grid-column: 1; }
+  #landing .btn.big { padding: 8px; font-size: 16px; }
+  #landing .joinrow { grid-column: 2; grid-row: 3; margin: 0 0 6px; align-self: end; }
+  #landing .listhead { grid-column: 2; grid-row: 4; }
+  #landing .rooms { grid-column: 2; grid-row: 5 / span 2; max-height: 96px; }
+  #landing .err { grid-column: 1 / -1; margin-top: 4px; }
+}

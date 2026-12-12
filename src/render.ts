@@ -52,6 +52,7 @@ export class Renderer3D {
   private cloudData: { x: number; y: number; z: number; s: number; v: number }[] = [];
   private extractRing: THREE.Mesh; private extractBeam: THREE.Mesh; private extractGlow: THREE.Mesh;
   private aimLine: THREE.Mesh;
+  private markRing: THREE.Mesh;
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.9);
   clock = 0;              // smoothed server clock
@@ -128,6 +129,9 @@ export class Renderer3D {
     this.extractGlow = new THREE.Mesh(this.discGeo, new THREE.MeshBasicMaterial({ color: 0xffc933, transparent: true, opacity: 0, depthWrite: false }));
     this.extractGlow.position.y = 0.04;
     this.scene.add(this.extractRing, this.extractBeam, this.extractGlow);
+
+    this.markRing = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0x3fdc7a, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.markRing.position.y = 0.06; this.markRing.visible = false; this.scene.add(this.markRing);
 
     // local aim guide
     this.aimLine = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 9).rotateX(-Math.PI / 2).translate(0, 0, 5.6),
@@ -656,6 +660,11 @@ export class Renderer3D {
       if (!s.active) (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.35 * Math.sin(this.time * 3);
     });
     for (const [id, v] of this.objectives) if (!seen.has(id)) { this.scene.remove(v.g); this.objectives.delete(id); }
+
+    // ---- training waypoint
+    const mk = playing && state.tutorial && state.markR > 0;
+    this.markRing.visible = !!mk;
+    if (mk) { this.markRing.position.set(state.markX, 0.06, state.markZ); this.markRing.scale.setScalar(state.markR * (1 + Math.sin(this.time * 5) * 0.05)); }
 
     // ---- extraction pad
     const stage1 = playing && state.stage === 1;

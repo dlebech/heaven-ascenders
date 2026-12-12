@@ -89,10 +89,15 @@ export const LENGTHS = [
   { name: 'Long', beacons: 4, activate: 21 },
 ];
 export const DIFFICULTIES = [
-  { name: 'Mild', budget: 0.7, mercies: 1 },
-  { name: 'Standard', budget: 1, mercies: 0 },
-  { name: 'Wrathful', budget: 1.4, mercies: -1 },
+  // dmg: enemy damage multiplier; golemWave/weaverWave: first wave they may appear; maxGolems: 0 = by squad size;
+  // waveGap: multiplier on time between waves; contested: beacon progress rate while enemies stand in the ring;
+  // flasks: carried per Ascender; regenDelay: seconds after the last hit before health regenerates
+  { name: 'Mild', budget: 0.5, mercies: 2, dmg: 0.6, golemWave: 6, weaverWave: 4, maxGolems: 1, waveGap: 1.4, contested: 0.5, flasks: 3, regenDelay: 4 },
+  { name: 'Standard', budget: 1, mercies: 0, dmg: 1, golemWave: 3, weaverWave: 2, maxGolems: 0, waveGap: 1, contested: 0, flasks: 2, regenDelay: 6 },
+  { name: 'Wrathful', budget: 1.4, mercies: -1, dmg: 1, golemWave: 3, weaverWave: 2, maxGolems: 0, waveGap: 1, contested: 0, flasks: 2, regenDelay: 6 },
 ];
+/** Training Grounds steps (index = GameState.tstep). The last one is free practice. */
+export const TUTORIAL_STEPS = ['move', 'dive', 'shoot', 'flask', 'wrath', 'smite', 'dome', 'bell', 'beacon', 'free'] as const;
 export const FLASK = { start: 2, max: 2, drink: 1.2 };
 
 export const DIR_VEC: Record<Dir, [number, number]> = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };

@@ -20,7 +20,11 @@ export class HeavenRoom extends Room<{ state: GameState }> {
   game!: Game;
   private acc = 0;
 
-  onCreate() {
+  private practice = false;
+
+  onCreate(options: any) {
+    // "Training Grounds" from the landing screen: a private solo room that starts straight away
+    this.practice = !!options?.practice;
     const state = new GameState();
     state.phase = 'lobby';
     state.code = makeCode();
@@ -31,6 +35,7 @@ export class HeavenRoom extends Room<{ state: GameState }> {
     this.game = new Game(state, (type, x, z, a, b) => {
       this.broadcast('fx', [type, Math.round(x * 10) / 10, Math.round(z * 10) / 10, a ?? 0, b ?? 0]);
     });
+    if (this.practice) void this.setPrivate(true);
     this.updateMeta();
 
     this.onMessage('in', (client, m: number[]) => {
@@ -60,18 +65,19 @@ export class HeavenRoom extends Room<{ state: GameState }> {
       if (m?.color !== undefined) p.color = cleanColor(m.color);
       this.updateMeta();
     });
-    this.onMessage('start', (client) => {
+    this.onMessage('tskip', () => this.game.tutorialSkip());
+    this.onMessage('start', (client, m: { tutorial?: boolean }) => {
       if (client.sessionId !== this.state.hostId || this.state.phase !== 'lobby') return;
       let ok = true;
       this.state.players.forEach((p, id) => { if (id !== this.state.hostId && !p.ready) ok = false; });
       if (!ok) { client.send('toast', 'Everyone must be Ready first'); return; }
-      this.game.start();
+      this.game.start(!!m?.tutorial);
       this.state.phase = 'playing';
       this.lock();
       this.updateMeta();
     });
     this.onMessage('lobby', () => {
-      if (this.state.phase !== 'ended') return;
+      if (this.state.phase !== 'ended' && !(this.state.phase === 'playing' && this.state.tutorial)) return;
       this.game.reset();
       this.state.players.forEach((p) => { p.ready = false; p.alive = false; });
       this.state.phase = 'lobby';
@@ -92,7 +98,7 @@ export class HeavenRoom extends Room<{ state: GameState }> {
 
   private updateMeta() {
     const host = this.state.players.get(this.state.hostId);
-    void this.setMetadata({ code: this.state.code, host: host?.name ?? '', phase: this.state.phase, players: this.state.players.size });
+    void this.setMetadata({ code: this.state.code, host: host?.name ?? '', phase: this.state.phase, players: this.state.players.size, online: [...this.state.players.values()].filter((p) => p.connected).length, practice: this.practice });
   }
 
   onJoin(client: Client, options: any) {
@@ -107,6 +113,11 @@ export class HeavenRoom extends Room<{ state: GameState }> {
     this.state.players.set(client.sessionId, p);
     if (!this.state.hostId || !this.state.players.has(this.state.hostId)) this.state.hostId = client.sessionId;
     this.updateMeta();
+    if (this.practice && this.state.phase === 'lobby') {
+      this.game.start(true);
+      this.state.phase = 'playing';
+      this.lock();
+    }
   }
 
   /** Flaky phone connections get a grace period to come back to the same seat. */
@@ -114,12 +125,15 @@ export class HeavenRoom extends Room<{ state: GameState }> {
     const p = this.state.players.get(client.sessionId);
     if (p) p.connected = false;
     this.game.setInput(client.sessionId, 0, 0, 0, 0, false);
-    this.allowReconnection(client, this.state.phase === 'playing' ? 30 : 12);
+    this.updateMeta();
+    // long enough to hop to a chat app, share the code and come back
+    this.allowReconnection(client, 180);
   }
 
   onReconnect(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (p) p.connected = true;
+    this.updateMeta();
   }
 
   onLeave(client: Client) {

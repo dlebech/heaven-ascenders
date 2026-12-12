@@ -73,6 +73,9 @@ export const GameState = schema({
   extract: t.float32(),         // 0..1
   mercies: t.uint8(),
   result: t.string(),           // '' | win | lose
+  tutorial: t.boolean(),        // Training Grounds: guided steps, no deaths
+  tstep: t.uint8(),
+  markX: t.float32(), markZ: t.float32(), markR: t.float32(),   // training waypoint (markR 0 = none)
   length: t.uint8(),            // 0 short, 1 standard, 2 long
   difficulty: t.uint8(),        // 0 mild, 1 standard, 2 wrathful
   players: t.map(Player),

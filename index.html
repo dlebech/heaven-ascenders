@@ -27,6 +27,7 @@
     <label class="field"><span>Ascender name</span><input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Ascender" /></label>
     <div class="field"><span>Halo &amp; armor</span><div id="colors" class="swatches"></div></div>
     <button id="create" class="btn gold big">Create Lobby</button>
+    <button id="practice" class="btn big slim">Training Grounds <small>solo practice</small></button>
     <div class="joinrow">
       <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" />
       <button id="join" class="btn">Join</button>
@@ -51,6 +52,7 @@
     <div class="lobbyactions">
       <button id="ready" class="btn big">Ready</button>
       <button id="ascend" class="btn gold big hidden">Ascend!</button>
+      <button id="train" class="btn big hidden narrow">Training</button>
     </div>
     <p id="lobbyHint" class="small center"></p>
   </div>
@@ -67,6 +69,7 @@
     <div id="objective">Activate the Ascension Beacons</div>
     <div id="objbar"><i></i></div>
     <div id="wave">Wave 0</div>
+    <div id="tut" class="hidden"><div id="tutHint"></div><div class="tutbtns"><button id="tutSkip" class="btn ghost">Skip step</button><button id="tutEnd" class="btn ghost">End training</button></div></div>
   </div>
   <div id="topright">
     <div id="team"></div>

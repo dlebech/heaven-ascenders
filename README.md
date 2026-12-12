@@ -24,6 +24,10 @@ Vite listens on all interfaces and proxies everything, so phones only need the o
 
 Hold the phone in landscape. "Add to Home Screen" gives you full-screen.
 
+## Training Grounds
+
+**Training Grounds** on the title screen starts a private solo session; in a lobby the host's **Training** button takes the whole squad. It walks through ten steps (move, dive, shoot, flask, each Miracle, a beacon) and ends in free practice with small waves. Nobody can die there, falling off beams you back, Miracle cooldowns are 2 seconds and flasks do not run out. "Skip step" moves on; "End training" returns to the lobby (or the title screen for solo).
+
 ## Controls
 
 | | Desktop | Touch |
@@ -44,7 +48,7 @@ Hold the phone in landscape. "Add to Home Screen" gives you full-screen.
 
 A wrong combo input is ignored, so you keep what you have dialed. Each Ascender carries two flasks; every activated beacon refills one, and getting knocked about mid-drink spills it. Bullets do 25% damage to teammates but keep their knockback; explosions hurt everyone fully.
 
-The host picks **Length** (Short 2 / Standard 3 / Long 4 beacons) and **Difficulty** (Mild / Standard / Wrathful: 0.7× / 1× / 1.4× enemies, one more or one fewer Mercy) in the lobby. Fewer than four players is fine: enemy budgets also scale by squad size (45% solo, 65% duo, 85% trio), and the squad gets Divine Mercies (free full-squad revives; three when solo, two otherwise, before the difficulty adjustment). The `?` button on every screen shows the controls.
+The host picks **Length** (Short 2 / Standard 3 / Long 4 beacons) and **Difficulty** (Standard is the baseline; Wrathful has 1.4× enemies and one fewer Mercy; Mild has half the enemies doing 60% damage, later golems and weavers, slower waves, three flasks, two extra Mercies, and beacons that keep charging at half speed while contested) in the lobby. Fewer than four players is fine: enemy budgets also scale by squad size (45% solo, 65% duo, 85% trio), and the squad gets Divine Mercies (free full-squad revives; three when solo, two otherwise, before the difficulty adjustment). The `?` button on every screen shows the controls.
 
 ## Deploy
 
@@ -67,4 +71,6 @@ tools/    blender/ (model generators + preview renderer), test/ (headless smoke 
 ```
 
 - `npm run assets` rebuilds the models (`blender` must be on PATH); `blender -b -P tools/blender/preview.py` renders previews.
-- `npm run typecheck`, `npx tsx tools/test/smoke.ts` (protocol test against a running server), `node tools/test/play.mjs` (bot playtest in headless Chrome; `N=2 SECS=120 MOBILE=1`), `node tools/test/round2.mjs` (touch dialing, autofire, pickers, help), `node tools/test/audio-check.mjs`.
+- `npm run typecheck`, `npx tsx tools/test/smoke.ts` (protocol test against a running server), `node tools/test/play.mjs` (bot playtest in headless Chrome; `N=2 SECS=120 MOBILE=1`), `node tools/test/round2.mjs` (touch dialing, autofire, pickers, help), `node tools/test/tutorial.mjs` (walks the whole training sequence), `node tools/test/reconnect.mjs` (connection drop and return), `node tools/test/audio-check.mjs`. `DIFF=0..2 LEN=0..2` pick difficulty and length for `play.mjs`.
+
+A dropped connection keeps its seat for 3 minutes, in the lobby and in a mission, so switching apps to share the code is safe.

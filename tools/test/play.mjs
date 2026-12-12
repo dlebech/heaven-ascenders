@@ -36,6 +36,7 @@ for (let i = 1; i < N; i++) {
 }
 await pages[0].waitForTimeout(600);
 await shot(pages[0], 'lobby');
+if (process.env.DIFF || process.env.LEN) { await pages[0].evaluate(([d, l]) => window.__game.room.send('opts', { difficulty: d, length: l }), [Number(process.env.DIFF ?? 1), Number(process.env.LEN ?? 1)]); await pages[0].waitForTimeout(300); }
 await pages[0].click('#ascend');
 await pages[0].waitForSelector('#hud:not(.hidden)');
 const t0 = Date.now();

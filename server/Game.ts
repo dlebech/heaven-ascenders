@@ -2,7 +2,7 @@ import * as CANNON from 'cannon-es';
 import {
   PLATFORMS, PLATFORM_THICKNESS, KILL_Y, onPlatform, BEACON_SITES, BEACON_RADIUS, EXTRACT_RADIUS, EXTRACT_SECONDS,
   PLAYER, ENEMY, EnemyType, EState, PropKind, PILLAR, BLOCK, ShotKind, MiracleKind, MState, MIRACLES,
-  DIFFICULTY, LENGTHS, DIFFICULTIES, FLASK, TICK_RATE,
+  DIFFICULTY, LENGTHS, DIFFICULTIES, FLASK, TICK_RATE, TUTORIAL_STEPS,
 } from '../shared/constants.ts';
 import { Player, Enemy, Prop, Shot, Miracle, Objective, type GameState } from './schema.ts';
 
@@ -49,7 +49,12 @@ export class Game {
   /** Collision events are queued and handled after world.step(): removing bodies mid-step corrupts cannon-es. */
   private pendingHits: { e: ERun; other: CANNON.Body }[] = [];
 
-  constructor(private state: GameState, private fx: FxFn) {
+  tutorial = false;
+  private tcount = 0;
+  private fx: FxFn;
+
+  constructor(private state: GameState, rawFx: FxFn) {
+    this.fx = (type, x, z, a, b) => { rawFx(type, x, z, a, b); if (this.tutorial) this.tutorialEvent(type, a ?? 0, b ?? 0); };
     this.buildWorld();
   }
 
@@ -86,11 +91,13 @@ export class Game {
     const st = this.state;
     st.enemies.clear(); st.props.clear(); st.shots.clear(); st.miracles.clear(); st.objectives.clear();
     this.buildWorld();
+    this.tutorial = false; st.tutorial = false; st.tstep = 0; st.markR = 0; this.tutorialNextAt = 0;
     this.time = 0; st.t = 0; st.wave = 0; st.stage = 0; st.extract = 0; st.result = '';
   }
 
-  start() {
+  start(tutorial = false) {
     this.reset();
+    this.tutorial = tutorial; this.state.tutorial = tutorial;
     const st = this.state;
     const n = Math.max(1, st.players.size);
     const len = LENGTHS[st.length] ?? LENGTHS[1], diff = DIFFICULTIES[st.difficulty] ?? DIFFICULTIES[1];
@@ -115,7 +122,7 @@ export class Game {
     this.addProp(PropKind.Block, 17, 17, 2.4); this.addProp(PropKind.Block, -17, -17, 2.4);
 
     // objectives
-    const sites = [...BEACON_SITES].sort(() => Math.random() - 0.5).slice(0, len.beacons);
+    const sites = tutorial ? [] : [...BEACON_SITES].sort(() => Math.random() - 0.5).slice(0, len.beacons);
     sites.forEach((s, i) => {
       const o = new Objective(); o.x = s.x; o.z = s.z; o.progress = 0; o.active = false;
       st.objectives.set('o' + i, o);
@@ -125,12 +132,13 @@ export class Game {
     st.players.forEach((s, id) => {
       const a = (i++ / n) * Math.PI * 2;
       s.kills = 0; s.ff = 0; s.deaths = 0; s.falls = 0; s.revives = 0; s.extracted = false;
-      s.cd0 = s.cd1 = s.cd2 = s.cd3 = 0; s.flasks = FLASK.start; s.drinkUntil = 0;
+      s.cd0 = s.cd1 = s.cd2 = s.cd3 = 0; s.flasks = tutorial ? FLASK.start : diff.flasks; s.drinkUntil = 0;
       this.addPlayer(id, s, Math.sin(a) * 3, Math.cos(a) * 3);
     });
-    this.nextWaveAt = 5;
+    this.nextWaveAt = tutorial ? 1e9 : 5;
     this.massReviveAt = 0;
     this.running = true;
+    if (tutorial) { st.mercies = 0; this.setTutorialStep(0); }
   }
 
   private charBody(radius: number, mass: number, x: number, y: number, z: number) {
@@ -240,7 +248,7 @@ export class Game {
     if (!Number.isFinite(tx) || !Number.isFinite(tz)) return;
     const cdKey = ('cd' + kind) as 'cd0' | 'cd1' | 'cd2' | 'cd3';
     if (p.s[cdKey] > this.time) return;
-    p.s[cdKey] = q(this.time + def.cooldown);
+    p.s[cdKey] = q(this.time + (this.tutorial ? 2 : def.cooldown));
     const px = p.body.position.x, pz = p.body.position.z;
     let dx = tx - px, dz = tz - pz;
     let d = Math.hypot(dx, dz);
@@ -271,7 +279,8 @@ export class Game {
   // ---------------------------------------------------------------- damage
   private damagePlayer(p: PRun, dmg: number, attacker: string, cause = '') {
     if (!p.s.alive || this.time < p.s.invulnUntil || dmg <= 0) return;
-    p.s.hp = Math.max(0, Math.round(p.s.hp - dmg));
+    if (!attacker && !this.tutorial) dmg *= this.diff().dmg;   // enemy damage scales with difficulty; teammates' does not
+    p.s.hp = Math.max(this.tutorial ? 1 : 0, Math.round(p.s.hp - dmg));   // nobody dies in training
     p.lastHurt = this.time;
     if (attacker && attacker !== p.id && this.players.has(attacker)) {
       const last = p.ffAt.get(attacker) ?? -99;
@@ -381,6 +390,7 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- spawning
+  private diff() { return DIFFICULTIES[this.state.difficulty] ?? DIFFICULTIES[1]; }
   private scale() { return DIFFICULTY[Math.min(4, Math.max(1, this.players.size)) - 1] * (DIFFICULTIES[this.state.difficulty] ?? DIFFICULTIES[1]).budget; }
 
   private spawnPoint(): [number, number] {
@@ -426,10 +436,11 @@ export class Game {
     let budget = (6 + wave * 2.4) * this.scale() * bonus;
     const count = (t: EnemyType) => { let c = 0; for (const e of this.enemies.values()) if (e.type === t) c++; return c; };
     const packs: EnemyType[][] = [];
-    if (wave >= 3 && wave % 3 === 0 && count(EnemyType.Golem) < 1 + Math.floor(this.players.size / 2)) {
+    const d = this.tutorial ? DIFFICULTIES[1] : this.diff();
+    if (wave >= d.golemWave && wave % 3 === 0 && count(EnemyType.Golem) < (d.maxGolems || 1 + Math.floor(this.players.size / 2))) {
       packs.push([EnemyType.Golem]); budget *= 0.65;
     }
-    if (wave >= 2 && wave % 2 === 0 && count(EnemyType.Weaver) < 2) {
+    if (wave >= d.weaverWave && wave % 2 === 0 && count(EnemyType.Weaver) < 2) {
       packs.push([EnemyType.Weaver]); budget -= ENEMY[EnemyType.Weaver].cost * 0.6;
     }
     if (wave >= 2) {
@@ -524,6 +535,11 @@ export class Game {
           this.players.get(p.lastHitBy)!.s.ff++;
           this.fx('ff', b.position.x, b.position.z, 1, p.lastHitBy);
         }
+        if (this.tutorial) {   // training: a gentle beam back to the middle
+          b.position.set(rand(-2, 2), 6, rand(-2, 2)); b.velocity.setZero(); p.knock = 0; p.s.invulnUntil = q(t + 1.5);
+          this.fx('revive', b.position.x, b.position.z, 0, p.id);
+          continue;
+        }
         this.killPlayer(p, true);
         continue;
       }
@@ -544,8 +560,8 @@ export class Game {
       this.syncProp(pr);
     }
 
-    this.stepObjectives(dt);
-    this.stepDirector();
+    if (this.tutorial) this.stepTutorial(dt);
+    else { this.stepObjectives(dt); this.stepDirector(); }
     this.state.t = q(t);
   }
 
@@ -569,7 +585,7 @@ export class Game {
       // flask
       if (s.drinkUntil > 0) {
         if (p.knock > 0.5) { s.drinkUntil = 0; this.fx('spill', b.position.x, b.position.z, 0, p.id); }
-        else if (t >= s.drinkUntil) { s.drinkUntil = 0; s.flasks--; s.hp = PLAYER.hp; this.fx('flask', b.position.x, b.position.z, 0, p.id); }
+        else if (t >= s.drinkUntil) { s.drinkUntil = 0; if (!this.tutorial) s.flasks--; s.hp = PLAYER.hp; this.fx('flask', b.position.x, b.position.z, 0, p.id); }
       }
       // reload
       if (s.reloadUntil > 0 && t >= s.reloadUntil) { s.reloadUntil = 0; s.ammo = PLAYER.mag; }
@@ -589,7 +605,7 @@ export class Game {
         if (s.ammo <= 0) { s.reloadUntil = q(t + PLAYER.reload); this.fx('reload', b.position.x, b.position.z, 0, p.id); }
       }
       // regen
-      if (s.hp < PLAYER.hp && t - p.lastHurt > 6) {
+      if (s.hp < PLAYER.hp && t - p.lastHurt > this.diff().regenDelay) {
         (p as any).regen = ((p as any).regen ?? 0) + dt * 7;
         if ((p as any).regen >= 1) { s.hp = Math.min(PLAYER.hp, s.hp + 1); (p as any).regen -= 1; }
       }
@@ -646,6 +662,7 @@ export class Game {
         continue;
       }
       if (!g || kn > 0) continue; // airborne / tumbling: physics only
+      if ((e as any).passive) { this.steer(e, 0, 0, 0); const tp = this.nearestPlayer(b.position.x, b.position.z); if (tp) { const ddx = tp.body.position.x - b.position.x, ddz = tp.body.position.z - b.position.z, dl = Math.hypot(ddx, ddz) || 1; e.dirX = ddx / dl; e.dirZ = ddz / dl; } continue; } // training dummy
       const target = this.nearestPlayer(b.position.x, b.position.z);
       e.atkCd -= dt;
       if (!target) { this.steer(e, 0, 0, 0); continue; }
@@ -928,11 +945,11 @@ export class Game {
           let foes = 0;
           for (const e of this.enemies.values()) if (e.s.state !== EState.Falling && Math.hypot(e.body.position.x - o.x, e.body.position.z - o.z) < BEACON_RADIUS) foes++;
           if (foes === 0) o.progress = Math.min(1, o.progress + dt * (0.7 + 0.15 * n) / (LENGTHS[st.length] ?? LENGTHS[1]).activate);
-          else o.progress = Math.max(0.001, o.progress);
+          else o.progress = Math.min(1, Math.max(0.001, o.progress + this.diff().contested * dt * (0.7 + 0.15 * n) / (LENGTHS[st.length] ?? LENGTHS[1]).activate));
           if (o.progress >= 1) {
             o.active = true;
             this.fx('beacon', o.x, o.z);
-            for (const p of this.players.values()) p.s.flasks = Math.min(FLASK.max, p.s.flasks + 1);
+            for (const p of this.players.values()) p.s.flasks = Math.min(this.diff().flasks, p.s.flasks + 1);
             this.nextWaveAt = Math.min(this.nextWaveAt, this.time + 6);
           }
         }
@@ -975,12 +992,97 @@ export class Game {
     }
   }
 
+  // ---------------------------------------------------------------- training grounds
+  private dummies(type: EnemyType, n: number, x: number, z: number, passive = true) {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const e = this.spawnEnemy(type, x + (n > 1 ? Math.sin(a) * 1.6 : 0), z + (n > 1 ? Math.cos(a) * 1.6 : 0), 8);
+      (e as any).passive = passive; (e as any).dummy = true;
+    }
+    this.fx('spawn', x, z, type);
+  }
+
+  private setTutorialStep(i: number) {
+    const st = this.state;
+    i = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, i));
+    st.tstep = i; this.tcount = 0;
+    st.markR = 0;
+    // clear the previous exercise
+    for (const e of [...this.enemies.values()]) { this.world.removeBody(e.body); this.enemies.delete(e.id); st.enemies.delete(e.id); }
+    for (const sh of [...this.shots.values()]) this.removeShot(sh);
+    st.objectives.clear();
+    const mark = (x: number, z: number, r = 3) => { st.markX = x; st.markZ = z; st.markR = r; };
+    switch (TUTORIAL_STEPS[i]) {
+      case 'move': mark(-8, 2); break;
+      case 'shoot': this.dummies(EnemyType.Cherub, 3, 6, 2); break;
+      case 'flask': for (const p of this.players.values()) { p.s.hp = 35; p.s.flasks = FLASK.max; p.lastHurt = this.time; } break;
+      case 'wrath': this.dummies(EnemyType.Cherub, 6, 7, 2); break;
+      case 'smite': this.dummies(EnemyType.Golem, 1, -8, 2); break;
+      case 'dome': this.dummies(EnemyType.Spitter, 2, 0, 10, false); break;
+      case 'bell': this.dummies(EnemyType.Cherub, 5, 7, 2); break;
+      case 'beacon': {
+        const o = new Objective(); o.x = 9; o.z = 2; o.progress = 0; o.active = false;
+        st.objectives.set('o0', o);
+        break;
+      }
+      case 'free': this.nextWaveAt = this.time + 3; break;
+    }
+    this.fx('tstep', 0, 0, i);
+  }
+
+  /** Skip button (or a stuck player): move on to the next exercise. */
+  tutorialSkip() { if (this.tutorial && this.running && this.state.tstep < TUTORIAL_STEPS.length - 1) this.setTutorialStep(this.state.tstep + 1); }
+
+  private tutorialDone() {
+    if (this.tutorialNextAt === 0) { this.tutorialNextAt = this.time + 1.6; this.fx('tdone', 0, 0, this.state.tstep); }
+  }
+  private tutorialNextAt = 0;
+
+  private tutorialEvent(type: string, a: number, b: number | string) {
+    const step = TUTORIAL_STEPS[this.state.tstep];
+    if (step === 'dive' && type === 'dive') { if (++this.tcount >= 2) this.tutorialDone(); }
+    else if (step === 'flask' && type === 'flask') this.tutorialDone();
+    else if (step === 'wrath' && type === 'boom' && b === MiracleKind.Wrath) this.tutorialDone();
+    else if (step === 'smite' && type === 'boom' && b === MiracleKind.Smite) this.tutorialDone();
+    else if (step === 'dome' && type === 'arm' && a === MiracleKind.Dome) this.tutorialDone();
+    else if (step === 'bell' && type === 'boom' && b === MiracleKind.Bell) this.tutorialDone();
+    else if (step === 'beacon' && type === 'beacon') this.tutorialDone();
+  }
+
+  private stepTutorial(dt: number) {
+    const st = this.state, t = this.time;
+    const step = TUTORIAL_STEPS[st.tstep];
+    if (this.tutorialNextAt > 0) {
+      if (t >= this.tutorialNextAt) { this.tutorialNextAt = 0; this.setTutorialStep(st.tstep + 1); }
+      return;
+    }
+    if (step === 'move') {
+      for (const p of this.players.values()) if (Math.hypot(p.body.position.x - st.markX, p.body.position.z - st.markZ) < st.markR) this.tutorialDone();
+    } else if (step === 'shoot') {
+      if (this.enemies.size === 0) this.tutorialDone();
+    } else if (step === 'flask') {
+      // keep them hurt enough to be allowed to drink
+      for (const p of this.players.values()) if (p.s.hp > 60 && p.s.drinkUntil === 0) p.s.hp = 35;
+    } else if (step === 'wrath' || step === 'smite') {
+      if (this.enemies.size === 0 && this.miracles.size === 0) this.dummies(step === 'wrath' ? EnemyType.Cherub : EnemyType.Golem, step === 'wrath' ? 6 : 1, step === 'wrath' ? 7 : -8, 2);
+    } else if (step === 'beacon') {
+      st.objectives.forEach((o) => {
+        if (o.active) return;
+        let n = 0;
+        for (const p of this.players.values()) if (Math.hypot(p.body.position.x - o.x, p.body.position.z - o.z) < BEACON_RADIUS) n++;
+        if (n > 0) { o.progress = Math.min(1, o.progress + dt / 5); if (o.progress >= 1) { o.active = true; this.fx('beacon', o.x, o.z); } }
+      });
+    } else if (step === 'free') {
+      if (t >= this.nextWaveAt) { if (this.enemies.size < 10) this.spawnWave(0.6); this.nextWaveAt = t + 14; }
+    }
+  }
+
   private stepDirector() {
     const t = this.time;
     if (this.enemies.size === 0 && this.nextWaveAt - t > 3.5 && this.state.wave > 0) this.nextWaveAt = t + 3;
     if (t >= this.nextWaveAt) {
-      if (this.state.stage === 0) { this.spawnWave(1); this.nextWaveAt = t + 18; }
-      else { this.spawnWave(0.75); this.nextWaveAt = t + 8.5; }
+      if (this.state.stage === 0) { this.spawnWave(1); this.nextWaveAt = t + 18 * this.diff().waveGap; }
+      else { this.spawnWave(0.75); this.nextWaveAt = t + 8.5 * this.diff().waveGap; }
     }
   }
 

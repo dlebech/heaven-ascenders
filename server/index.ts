@@ -16,7 +16,7 @@ const server = defineServer({
     // Live lobby list (in-memory rooms only).
     app.get('/api/rooms', async (_req, res) => {
       const rooms = await matchMaker.query({ name: 'heaven' });
-      res.json(rooms.filter((r: any) => r.metadata?.code).map((r: any) => ({
+      res.json(rooms.filter((r: any) => r.metadata?.code && !r.metadata.practice && !r.private && r.metadata.online !== 0).map((r: any) => ({
         roomId: r.roomId, code: r.metadata.code, host: r.metadata.host, phase: r.metadata.phase,
         players: r.clients, max: r.maxClients, locked: r.locked,
       })));
