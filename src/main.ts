@@ -1,0 +1,524 @@
+import * as THREE from 'three';
+import { Client, type Room } from '@colyseus/sdk';
+import { Renderer3D } from './render.ts';
+import { loadModels } from './models.ts';
+import { Input, IS_TOUCH } from './input.ts';
+// @ts-ignore plain JS module (Web Audio synth)
+import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
+import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, type Dir } from '../shared/constants.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const ARROW: Record<Dir, string> = { U: '▲', D: '▼', L: '◀', R: '▶' };
+
+document.body.classList.toggle('touch', IS_TOUCH);
+
+const client = new Client(import.meta.env.DEV ? `${location.origin}/colyseus` : location.origin);
+const render = new Renderer3D($<HTMLCanvasElement>('c'));
+const input = new Input();
+let room: Room<any> | null = null;
+let myId = '';
+const EMPTY = { phase: 'lobby', t: 0, stage: 0, extract: 0, players: new Map(), enemies: new Map(), props: new Map(), shots: new Map(), miracles: new Map(), objectives: new Map() };
+(window as any).__game = { get room() { return room; }, render, input };
+
+// ------------------------------------------------------------------ landing
+let color = localStorage.getItem('ha_color') || PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)];
+const nameEl = $<HTMLInputElement>('name');
+nameEl.value = localStorage.getItem('ha_name') || '';
+const codeEl = $<HTMLInputElement>('code');
+const urlCode = new URLSearchParams(location.search).get('code');
+if (urlCode) codeEl.value = urlCode.toUpperCase().slice(0, 4);
+
+function drawSwatches() {
+  $('colors').innerHTML = '';
+  for (const c of PLAYER_COLORS) {
+    const b = document.createElement('button');
+    b.style.background = c; b.className = c === color ? 'on' : ''; b.setAttribute('aria-label', 'colour ' + c);
+    b.onclick = () => { color = c; localStorage.setItem('ha_color', c); drawSwatches(); sfx.ui(); };
+    $('colors').appendChild(b);
+  }
+}
+drawSwatches();
+
+const profile = () => {
+  const name = nameEl.value.trim() || 'Ascender';
+  localStorage.setItem('ha_name', name);
+  return { name, color };
+};
+
+interface RoomInfo { roomId: string; code: string; host: string; phase: string; players: number; max: number; locked: boolean }
+let roomList: RoomInfo[] = [];
+async function refreshRooms() {
+  if (room) return;
+  try {
+    roomList = await (await fetch('/api/rooms')).json();
+    const el = $('rooms');
+    if (!roomList.length) { el.innerHTML = '<div class="empty">No open lobbies. Be the first to ascend.</div>'; return; }
+    el.innerHTML = '';
+    for (const r of roomList) {
+      const b = document.createElement('button');
+      const open = r.phase === 'lobby' && r.players < r.max;
+      b.className = 'room'; b.disabled = !open;
+      b.innerHTML = `<span><b>${esc(r.code)}</b> &nbsp;${esc(r.host || '…')}'s squad</span><span>${open ? `${r.players}/${r.max}` : r.phase === 'lobby' ? 'full' : 'in mission'}</span>`;
+      b.onclick = () => join(r.roomId);
+      el.appendChild(b);
+    }
+  } catch { /* server not up yet */ }
+}
+setInterval(refreshRooms, 2000);
+
+function landErr(msg: string) { $('landErr').textContent = msg; }
+
+let joining = false;
+function setJoining(on: boolean) {
+  joining = on;
+  for (const id of ['create', 'join']) $(id).classList.toggle('busy', on);
+  $('create').textContent = on ? 'Ascending to lobby…' : 'Create Lobby';
+}
+/** Rejects if the join has not completed in time; a late-arriving room is closed so no ghost lobby lingers. */
+function withTimeout(p: Promise<Room<any>>, ms: number): Promise<Room<any>> {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => { done = true; reject(new Error('timeout')); }, ms);
+    p.then((r) => { if (done) r.leave(); else { done = true; clearTimeout(timer); resolve(r); } },
+      (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } });
+  });
+}
+
+async function enter(make: () => Promise<Room<any>>) {
+  if (joining || room) return;
+  landErr('');
+  initAudio();
+  setJoining(true);
+  if (IS_TOUCH) goFullscreen();
+  try {
+    let r: Room<any>;
+    try { r = await withTimeout(make(), 7000); }
+    catch (e: any) {
+      if (e?.message !== 'timeout') throw e;
+      landErr('Still connecting… retrying.');
+      r = await withTimeout(make(), 9000);   // one automatic retry
+      landErr('');
+    }
+    room = r; myId = r.sessionId;
+    r.onMessage('fx', onFx);
+    r.onMessage('toast', (m: string) => toast(m));
+    r.onLeave(() => { if (room === r) { room = null; lastPhase = ''; setScreen('landing'); landErr('Disconnected from lobby.'); refreshRooms(); } });
+    r.onError((_c: number, m?: string) => console.warn('room error', m));
+    (r as any).onDrop?.(() => toast('Connection lost — reconnecting…', 'red'));
+    (r as any).onReconnect?.(() => toast('Reconnected'));
+    history.replaceState(null, '', location.pathname);
+  } catch (e: any) {
+    landErr(e?.message === 'timeout' ? 'Could not reach the server. Check your connection and try again.'
+      : e?.message?.includes('locked') || e?.message?.includes('full') ? 'That lobby is full or already in a mission.' : 'Could not join: ' + (e?.message ?? e));
+  } finally { setJoining(false); }
+}
+const join = (roomId: string) => enter(() => client.joinById(roomId, profile()));
+$('create').onclick = () => enter(() => client.create('heaven', profile()));
+$('join').onclick = async () => {
+  const code = codeEl.value.trim().toUpperCase();
+  if (code.length !== 4) return landErr('Enter a 4-letter lobby code.');
+  await refreshRooms();
+  const r = roomList.find((x) => x.code === code);
+  if (!r) return landErr(`No lobby with code ${code}.`);
+  join(r.roomId);
+};
+codeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('join').click(); });
+nameEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameEl.blur(); });
+
+// ------------------------------------------------------------------ lobby
+$('leave').onclick = () => { const r = room; room = null; r?.leave(); lastPhase = ''; setScreen('landing'); refreshRooms(); };
+$('ready').onclick = () => { const me = room?.state.players.get(myId); room?.send('ready', !me?.ready); sfx.ui(); };
+$('ascend').onclick = () => { room?.send('start'); sfx.ui(); };
+$('toLobby').onclick = () => { room?.send('lobby'); sfx.ui(); };
+$('mute').onclick = () => { initAudio(); setMuted(!isMuted()); $('mute').classList.toggle('off', isMuted()); };
+// ---- invite link: works on plain http too (the async clipboard API needs https)
+async function copyText(text: string): Promise<boolean> {
+  try { if (navigator.clipboard && isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch { /* fall through */ }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+async function invite() {
+  const code = room?.state.code; if (!code) return;
+  const url = `${location.origin}/?code=${code}`;
+  const btn = $('share');
+  const flash = (msg: string) => { btn.textContent = msg; btn.classList.add('on'); setTimeout(() => { btn.textContent = 'Copy invite'; btn.classList.remove('on'); }, 1800); };
+  if (IS_TOUCH && navigator.share) {
+    try { await navigator.share({ title: 'Heavenascenders', text: `Join my lobby ${code}`, url }); return; } catch { /* cancelled or unsupported: copy instead */ }
+  }
+  if (await copyText(url)) { flash('Copied ✓'); toast('Invite link copied'); sfx.ui(); }
+  else { flash(code); toast(`Share this code: ${code}`); }
+}
+$('lobbyCode').onclick = invite;
+$('share').onclick = invite;
+
+// ---- full screen: a button, plus automatic re-entry on the first tap after coming back
+let wantFs = false;
+function goFullscreen() {
+  wantFs = true;
+  if (document.fullscreenElement) return;
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+    .then(() => (window.screen.orientation as any)?.lock?.('landscape')).catch(() => {});
+}
+$('fsBtn').onclick = (e) => {
+  e.stopPropagation();
+  if (document.fullscreenElement) { wantFs = false; document.exitFullscreen?.(); } else goFullscreen();
+};
+if (!document.documentElement.requestFullscreen) $('fsBtn').classList.add('hidden');
+document.addEventListener('pointerdown', (e) => {
+  if (wantFs && IS_TOUCH && !document.fullscreenElement && !(e.target as HTMLElement).closest?.('#fsBtn')) goFullscreen();
+}, true);
+
+// ---- how to play: one overlay, reachable from every screen
+$('helpMir').innerHTML = MIRACLES.map((m) => `<tr><td>${m.name}</td><td>${m.combo.map((d) => ARROW[d]).join('')}</td><td>${m.blurb}</td></tr>`).join('');
+$('helpBtn').onclick = () => { show('help', $('help').classList.contains('hidden')); sfx.ui(); };
+$('helpClose').onclick = () => show('help', false);
+$('help').addEventListener('pointerdown', (e) => { if (e.target === $('help')) show('help', false); });
+
+// ---- host mission options
+for (const seg of document.querySelectorAll<HTMLElement>('#opts .seg')) {
+  [...seg.children].forEach((b, i) => (b as HTMLElement).onclick = () => {
+    if (room?.state.hostId !== myId) return;
+    room.send('opts', { [seg.dataset.opt!]: i }); sfx.ui();
+  });
+}
+
+let lobbyKey = '';
+function drawLobby(st: any) {
+  const parts: string[] = [];
+  st.players.forEach((p: any, id: string) => parts.push(`${id}|${p.name}|${p.color}|${p.ready}`));
+  const key = parts.join(';') + st.hostId + st.code + st.length + st.difficulty;
+  if (key === lobbyKey) return;
+  lobbyKey = key;
+  $('lobbyCode').textContent = st.code;
+  let html = '', n = 0, allReady = true;
+  st.players.forEach((p: any, id: string) => {
+    n++;
+    const host = id === st.hostId;
+    if (!host && !p.ready) allReady = false;
+    html += `<div class="slot full"><div class="halo" style="border-color:${esc(p.color)}"></div><div class="nm">${esc(p.name)}${id === myId ? ' (you)' : ''}</div><div class="st ${host ? 'h' : p.ready ? 'r' : ''}">${host ? '★ Host' : p.ready ? 'Ready' : 'Not ready'}</div></div>`;
+  });
+  for (let i = n; i < 4; i++) html += '<div class="slot">Awaiting<br/>Ascender…</div>';
+  $('slots').innerHTML = html;
+  const amHost = st.hostId === myId;
+  const me = st.players.get(myId);
+  for (const seg of document.querySelectorAll<HTMLElement>('#opts .seg')) {
+    const val = seg.dataset.opt === 'length' ? st.length : st.difficulty;
+    seg.classList.toggle('ro', !amHost);
+    [...seg.children].forEach((b, i) => b.classList.toggle('on', i === val));
+  }
+  const len = LENGTHS[st.length] ?? LENGTHS[1], dif = DIFFICULTIES[st.difficulty] ?? DIFFICULTIES[1];
+  show('ascend', amHost); show('ready', !amHost);
+  $('ready').textContent = me?.ready ? 'Ready ✓' : 'Ready up';
+  $('ready').classList.toggle('on', !!me?.ready);
+  $<HTMLButtonElement>('ascend').disabled = !allReady;
+  $('lobbyHint').textContent = amHost
+    ? (allReady ? `${n === 1 ? 'Solo ascension (fewer foes).' : n + ' Ascenders assembled.'} ${len.beacons} beacons, ${dif.name.toLowerCase()} resistance.` : 'Waiting for everyone to ready up…')
+    : `Waiting for the host to Ascend… (${len.name}, ${dif.name})`;
+}
+
+// ------------------------------------------------------------------ HUD
+const mirEls: { el: HTMLElement; arrows: HTMLElement[]; cd: HTMLElement }[] = [];
+for (const m of MIRACLES) {
+  const el = document.createElement('div'); el.className = 'mir';
+  el.innerHTML = `<div class="n" style="color:${m.kind === MiracleKind.Smite ? '#b07a00' : '#1b2a4a'}">${m.name}</div><div class="a">${m.combo.map((d) => `<u>${ARROW[d]}</u>`).join('')}</div><div class="cd hidden"></div>`;
+  $('miracles').appendChild(el);
+  mirEls.push({ el, arrows: [...el.querySelectorAll('u')] as HTMLElement[], cd: el.querySelector('.cd') as HTMLElement });
+}
+
+function toast(msg: string, cls = '') {
+  const el = document.createElement('div'); el.className = 'toast ' + cls; el.textContent = msg;
+  const box = $('toasts'); box.appendChild(el);
+  while (box.children.length > 3) box.firstChild!.remove();
+  setTimeout(() => el.remove(), 2600);
+}
+
+let combo: Dir[] = [];
+function drawCombo() {
+  const s = combo.join('');
+  mirEls.forEach((m, i) => {
+    const def = MIRACLES[i];
+    const match = def.combo.join('').startsWith(s);
+    m.el.classList.toggle('dim', input.dialing && s.length > 0 && !match);
+    m.el.classList.toggle('hot', input.dialing && s.length > 0 && match);
+    m.arrows.forEach((a, j) => a.classList.toggle('on', input.dialing && match && j < s.length));
+  });
+  $('miracles').classList.toggle('dialing', input.dialing);
+  $('padarrows').textContent = combo.map((d) => ARROW[d]).join('');
+}
+input.onDialChange = () => { combo = []; drawCombo(); };
+input.onDir = (d) => {
+  if (!room) return;
+  combo.push(d);
+  const s = combo.join('');
+  const matches = MIRACLES.filter((m) => m.combo.join('').startsWith(s));
+  if (!matches.length) {
+    // a wrong direction is ignored, not punished: what you have dialed so far stays
+    combo.pop(); sfx.deny();
+    const pad = $('swipepad'); pad.classList.remove('buzz'); void pad.offsetWidth; pad.classList.add('buzz');
+    drawCombo(); return;
+  }
+  sfx.comboKey(combo.length);
+  const full = matches.find((m) => m.combo.length === combo.length);
+  if (full) {
+    const me = room.state.players.get(myId);
+    const cd = me ? me['cd' + full.kind] - render.clock : 0;
+    if (cd > 0) { toast(`${full.name} recharging (${Math.ceil(cd)}s)`); sfx.deny(); }
+    else {
+      const t = miracleTarget();
+      room.send('miracle', [full.kind, t.x, t.z]);
+    }
+    combo = [];
+    if (IS_TOUCH) input.setDial(false);
+  }
+  drawCombo();
+};
+input.onDive = () => room?.send('dive');
+input.onReload = () => room?.send('reload');
+input.onFlask = () => room?.send('flask');
+input.onFirstGesture = () => initAudio();
+
+const aimPt = new THREE.Vector3();
+let aimX = 0, aimZ = 1;
+function miracleTarget() {
+  if (input.hasMouseAim && render.screenToGround(input.mouseX, input.mouseY, aimPt)) return { x: aimPt.x, z: aimPt.z };
+  return { x: render.myPos.x + aimX * 10, z: render.myPos.z + aimZ * 10 };
+}
+
+let teamKey = '';
+const markerEls: HTMLElement[] = [];
+function marker(i: number, wx: number, wz: number, cls: string, glyph: string) {
+  let el = markerEls[i];
+  if (!el) { el = document.createElement('div'); $('markers').appendChild(el); markerEls[i] = el; }
+  const p = render.project(wx, 1.5, wz);
+  const m = 46, w = innerWidth, h = innerHeight;
+  const inside = !p.behind && p.x > m && p.x < w - m && p.y > m + 44 && p.y < h - m;
+  if (inside) { el.style.display = 'none'; return; }
+  let dx = p.x - w / 2, dy = p.y - h / 2;
+  if (p.behind) { dx = -dx; dy = -dy; }
+  const sc = Math.min((w / 2 - m) / Math.abs(dx || 1), (h / 2 - m - 16) / Math.abs(dy || 1));
+  el.className = 'mk ' + cls; el.style.display = '';
+  el.style.left = w / 2 + dx * sc + 'px'; el.style.top = Math.max(96, h / 2 + dy * sc + 8) + 'px';
+  el.innerHTML = `<b style="transform:rotate(${Math.atan2(dy, dx)}rad)">${glyph}</b>`;
+}
+
+let lastAmmo = -1, lastHp = -1, lastObj = '', lastWave = -1, lastMerc = -1, lastFlask = -1, hurtUntil = 0;
+function drawHud(st: any) {
+  const me = st.players.get(myId);
+  if (!me) return;
+  const now = render.clock;
+  if (me.hp !== lastHp) {
+    lastHp = me.hp;
+    $('hpbar').style.width = (me.hp / PLAYER.hp) * 100 + '%';
+    $('hpbar').classList.toggle('low', me.hp <= 35);
+    $('hptext').textContent = String(me.hp);
+  }
+  const reloading = me.reloadUntil > now;
+  if (me.ammo !== lastAmmo) { lastAmmo = me.ammo; $('ammoN').textContent = String(me.ammo); $('ammo').classList.toggle('empty', me.ammo === 0); }
+  ($('reloadbar').firstElementChild as HTMLElement).style.width = reloading ? Math.min(100, (1 - (me.reloadUntil - now) / PLAYER.reload) * 100) + '%' : '0%';
+  if (me.flasks !== lastFlask) {
+    lastFlask = me.flasks; $('flaskN').textContent = String(me.flasks);
+    $('flask').classList.toggle('none', me.flasks === 0); $('btnFlask').classList.toggle('none', me.flasks === 0);
+  }
+  ($('drinkbar').firstElementChild as HTMLElement).style.width = me.drinkUntil > now ? Math.min(100, (1 - (me.drinkUntil - now) / FLASK.drink) * 100) + '%' : '0%';
+  $('vignette').style.opacity = performance.now() < hurtUntil ? '1' : me.alive && me.hp <= 30 ? '0.45' : '0';
+
+  // objective
+  let done = 0, total = 0, prog = 0;
+  st.objectives.forEach((o: any) => { total++; if (o.active) done++; else prog = Math.max(prog, o.progress); });
+  let obj: string, bar: number;
+  if (st.stage === 0) { obj = `Activate Ascension Beacons  ${done}/${total}`; bar = prog; }
+  else { obj = `HOLD THE GOLDEN BEAM  ${Math.ceil((1 - st.extract) * EXTRACT_SECONDS)}s`; bar = st.extract; }
+  if (obj !== lastObj) { lastObj = obj; $('objective').textContent = obj; }
+  ($('objbar').firstElementChild as HTMLElement).style.width = bar * 100 + '%';
+  if (st.wave !== lastWave) { lastWave = st.wave; $('wave').textContent = 'Wave ' + st.wave; }
+  if (st.mercies !== lastMerc) { lastMerc = st.mercies; $('mercies').textContent = 'Mercies ' + ('✦'.repeat(st.mercies) || '—'); }
+
+  // team
+  const tp: string[] = [];
+  st.players.forEach((p: any, id: string) => tp.push(`${id}|${p.name}|${p.color}|${p.alive}|${Math.ceil(p.hp / 10)}`));
+  const tk = tp.join(';');
+  if (tk !== teamKey) {
+    teamKey = tk;
+    let html = '';
+    st.players.forEach((p: any, id: string) => {
+      if (id === myId && st.players.size > 1) return;
+      if (st.players.size === 1) return;
+      html += `<div class="tm ${p.alive ? '' : 'dead'}"><i style="background:${esc(p.color)}"></i><span class="nm">${esc(p.name)}</span>${p.alive ? `<span class="bar"><b style="width:${p.hp}%"></b></span>` : '<span>✝</span>'}</div>`;
+    });
+    $('team').innerHTML = html;
+  }
+
+  // miracles cooldowns
+  mirEls.forEach((m, i) => {
+    const left = me['cd' + i] - now;
+    m.cd.classList.toggle('hidden', left <= 0);
+    if (left > 0) m.cd.textContent = Math.ceil(left) + 's';
+  });
+
+  // dead banner
+  show('deadmsg', !me.alive && st.phase === 'playing');
+  if (!me.alive) {
+    let anyAlive = false;
+    st.players.forEach((p: any) => { if (p.alive) anyAlive = true; });
+    $('deadsub').textContent = anyAlive ? 'A teammate can ring the Resurrection Bell  ▲▼▶◀▲' : st.mercies >= 0 ? 'Divine Mercy inbound…' : '';
+  }
+
+  // off-screen objective markers
+  let mi = 0;
+  if (st.stage === 0) st.objectives.forEach((o: any) => { if (!o.active) marker(mi++, o.x, o.z, 'blue', '➤'); });
+  else marker(mi++, 0, 0, '', '➤');
+  for (let i = mi; i < markerEls.length; i++) markerEls[i].style.display = 'none';
+}
+
+function drawSummary(st: any) {
+  const win = st.result === 'win';
+  $('sumTitle').innerHTML = win ? 'Ascension <span>Complete</span>' : 'Cast <span>Down</span>';
+  $('sumTag').textContent = win
+    ? 'Order has been restored. Please rate your rapture.'
+    : 'The clouds remain unmanaged. Heavenly Resources will be in touch.';
+  const rows: any[] = [];
+  st.players.forEach((p: any) => rows.push(p));
+  const top = (k: string) => { const m = Math.max(...rows.map((r) => r[k])); return m > 0 ? m : -1; };
+  const tk = top('kills'), tf = top('ff'), tfa = top('falls'), tr = top('revives');
+  let html = '<tr><th>Ascender</th><th>Kills</th><th>Friendly fire</th><th>Deaths</th><th>Falls</th><th>Revives</th></tr>';
+  for (const p of rows) {
+    const award = p.kills === tk ? 'Employee of the Aeon' : p.ff === tf ? 'Under review by Heavenly Resources' : p.falls === tfa ? 'Gravity enthusiast' : p.revives === tr ? 'Bell ringer' : p.deaths === 0 ? 'Immaculate' : '';
+    html += `<tr><td><i style="background:${esc(p.color)}"></i>${esc(p.name)}${p.extracted ? ' ✦' : ''}<span class="award">${award}</span></td><td>${p.kills}</td><td>${p.ff}</td><td>${p.deaths}</td><td>${p.falls}</td><td>${p.revives}</td></tr>`;
+  }
+  $('sumTable').innerHTML = html;
+}
+
+// ------------------------------------------------------------------ fx → audio + juice
+function vol(x: number, z: number) {
+  const d = Math.hypot(x - render.myPos.x, z - render.myPos.z);
+  return Math.max(0.12, 1 - d / 55);
+}
+const ffToastAt = new Map<string, number>();
+function onFx(m: [string, number, number, number, number | string]) {
+  const [type, x, z, a, b] = m;
+  render.fx(type, x, z, a, b);
+  const v = vol(x, z);
+  const st = room?.state;
+  const nameOf = (id: any) => st?.players.get(id)?.name ?? 'Someone';
+  switch (type) {
+    case 'boom': sfx.boom(v, a >= 7); if (b === MiracleKind.Bell) sfx.bell(v); break;
+    case 'hit': if (a === 2) sfx.shield(v * 0.6); else sfx.hit(v * 0.5); break;
+    case 'edie': a === 2 ? sfx.crumble(v) : sfx.pop(v); if (a === 0) sfx.squeal(v * 0.8); if (a === 2) toast(`${ENEMY_NAMES[2]} toppled!`); break;
+    case 'efall': sfx.fall(v * 0.6); break;
+    case 'pdie': sfx.die(v); toast(b === myId ? 'You were de-ascended' : `${nameOf(b)} was de-ascended`, 'red'); break;
+    case 'pfall': sfx.fall(v); toast(b === myId ? 'You fell off Heaven' : `${nameOf(b)} fell off Heaven`, 'red'); break;
+    case 'phit': if (b === myId) { sfx.hurt(1); hurtUntil = performance.now() + 220; render.shake(0.35 + Math.min(0.6, a / 60)); } break;
+    case 'ff': {
+      const nowMs = performance.now(), key = String(b);
+      if (nowMs - (ffToastAt.get(key) ?? 0) < 4000) break;
+      ffToastAt.set(key, nowMs);
+      toast(b === myId ? '⚠ You hit a teammate!' : `⚠ Friendly fire: ${nameOf(b)}`);
+      break;
+    }
+    case 'break': sfx.crumble(v); break;
+    case 'thud': sfx.thud(v); break;
+    case 'bonk': sfx.impact(v); break;
+    case 'charge': sfx.charge(v); sfx.roar(v); break;
+    case 'weave': sfx.weave(v); sfx.hum(v); break;
+    case 'bite': sfx.squeak(v * 0.7); sfx.giggle(v); break;
+    case 'spawn': if (a === 0) sfx.giggle(v * 0.7); break;
+    case 'drink': sfx.drink(b === myId ? 1 : v * 0.6); break;
+    case 'flask': sfx.flaskDone(b === myId ? 1 : v * 0.6); if (b === myId) toast('Ambrosia! Fully healed'); break;
+    case 'spill': if (b === myId) { toast('Flask spilled!', 'red'); sfx.deny(); } break;
+    case 'dive': sfx.dive(v); break;
+    case 'reload': if (b === myId) sfx.reload(1); break;
+    case 'throw': sfx.throw_(v); break;
+    case 'arm': sfx.chime(v); if (a === MiracleKind.Smite) sfx.beamCharge(v, MIRACLES[1].telegraph); if (a === MiracleKind.Dome) sfx.dome(v); break;
+    case 'beacon': sfx.beacon(); toast('Ascension Beacon activated!', 'gold'); break;
+    case 'wave': sfx.wave(); break;
+    case 'guard': toast('Beacon guardians incoming — hold the ring!'); break;
+    case 'extract': sfx.horn(); toast('THE GOLDEN BEAM DESCENDS — hold the centre!', 'gold'); break;
+    case 'mercy': toast(`Divine Mercy! Squad revived (${a} left)`, 'gold'); sfx.chime(1); break;
+    case 'revive': sfx.revive(v); break;
+    case 'win': sfx.horn(); sfx.win(); break;
+    case 'lose': sfx.lose(); break;
+    case 'fizz': sfx.deny(); break;
+  }
+}
+
+// ------------------------------------------------------------------ screens + loop
+type Screen = 'loading' | 'landing' | 'lobby' | 'game' | 'summary';
+let screen: Screen = 'loading';
+function setScreen(s: Screen) {
+  screen = s;
+  show('loading', s === 'loading'); show('landing', s === 'landing'); show('lobby', s === 'lobby'); show('hud', s === 'game'); show('summary', s === 'summary');
+  show('touch', IS_TOUCH && s === 'game');
+  input.enabled = s === 'game';
+  if (s !== 'game') input.setDial(false);
+  render.menuMode = s === 'landing' || s === 'lobby' || s === 'loading';
+  if (s === 'landing') refreshRooms();
+  if (s === 'game') { lastAmmo = lastHp = lastWave = lastMerc = lastFlask = -1; lastObj = ''; teamKey = ''; }
+  lobbyKey = '';
+}
+
+let lastPhase = '';
+let lastMusic = -1;
+let endAt = 0;
+const knownShots = new Set<string>();
+let lastShotSfx = 0, lastSend = 0, lastFire = false;
+let last = performance.now();
+
+function frame(tNow: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (tNow - last) / 1000);
+  last = tNow;
+  const st = room?.state?.players ? room.state : null;
+
+  if (st) {
+    if (st.phase !== lastPhase) {
+      lastPhase = st.phase;
+      if (st.phase === 'lobby') setScreen('lobby');
+      else if (st.phase === 'playing') { setScreen('game'); toast('Ascend! Activate the beacons.', 'gold'); sfx.horn(); }
+      else if (st.phase === 'ended') { endAt = tNow + (st.result === 'win' ? 2200 : 1400); input.enabled = false; }
+    }
+    if (st.phase === 'ended' && screen !== 'summary' && tNow >= endAt) { drawSummary(st); setScreen('summary'); }
+    if (screen === 'lobby') drawLobby(st);
+  }
+
+  input.update();
+  let localRot: number | null = null;
+  if (room && st && screen === 'game' && st.phase === 'playing') {
+    if (input.hasMouseAim) {
+      if (render.screenToGround(input.mouseX, input.mouseY, aimPt)) {
+        const dx = aimPt.x - render.myPos.x, dz = aimPt.z - render.myPos.z, l = Math.hypot(dx, dz);
+        if (l > 0.3) { aimX = dx / l; aimZ = dz / l; }
+      }
+    } else { aimX = input.aimX; aimZ = input.aimZ; }
+    localRot = Math.atan2(aimX, aimZ);
+    if (tNow - lastSend > 48 || input.fire !== lastFire) {
+      lastSend = tNow; lastFire = input.fire;
+      const r = (v: number) => Math.round(v * 100) / 100;
+      room.send('in', [r(input.mx), r(input.mz), r(aimX), r(aimZ), input.fire ? 1 : 0]);
+    }
+    // gunfire audio from newly-seen shots
+    st.shots.forEach((s: any, id: string) => {
+      if (knownShots.has(id)) return;
+      knownShots.add(id);
+      if (tNow - lastShotSfx > 45) { lastShotSfx = tNow; const v = vol(s.x, s.z) * (s.owner === myId ? 1 : 0.6); if (s.kind === 0) sfx.shot(v); else { sfx.orb(v); sfx.hiss(v); } }
+    });
+    if (knownShots.size > 400) knownShots.clear();
+    if (input.dialing && !st.players.get(myId)?.alive) input.setDial(false);
+    drawHud(st);
+  }
+  const music = screen === 'game' && st?.phase === 'playing' ? (st.stage === 1 ? 2 : 1) : 0;
+  if (music !== lastMusic) { lastMusic = music; setMusicLevel(music); }
+  render.sync(st ?? EMPTY, myId, dt, localRot);
+  show('rotate', IS_TOUCH && innerHeight > innerWidth && (screen === 'game' || screen === 'lobby'));
+}
+
+loadModels((f) => { $('loadText').textContent = `Polishing halos… ${Math.round(f * 100)}%`; }).then(() => {
+  setScreen('landing');
+});
+requestAnimationFrame(frame);

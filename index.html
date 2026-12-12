@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#7ec8f5" />
+<title>Heavenascenders</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%237ec8f5'/><ellipse cx='32' cy='20' rx='16' ry='6' fill='none' stroke='%23ffd24a' stroke-width='5'/><path d='M32 28 L44 52 H20 Z' fill='white'/></svg>" />
+<link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="corner">
+  <button id="helpBtn" class="iconbtn" aria-label="How to play">?</button>
+  <button id="fsBtn" class="iconbtn" aria-label="Toggle full screen">⛶</button>
+  <button id="mute" class="iconbtn" aria-label="Toggle sound">♪</button>
+</div>
+
+<div id="loading" class="screen"><div class="card center"><h1 class="logo">Heaven<span>ascenders</span></h1><p id="loadText">Polishing halos…</p></div></div>
+
+<div id="landing" class="screen hidden">
+  <div class="card">
+    <h1 class="logo">Heaven<span>ascenders</span></h1>
+    <p class="tag">Spreading Managed Serenity™, one cloud at a time.</p>
+    <label class="field"><span>Ascender name</span><input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Ascender" /></label>
+    <div class="field"><span>Halo &amp; armor</span><div id="colors" class="swatches"></div></div>
+    <button id="create" class="btn gold big">Create Lobby</button>
+    <div class="joinrow">
+      <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" />
+      <button id="join" class="btn">Join</button>
+    </div>
+    <div class="listhead">Open lobbies <span id="listDot"></span></div>
+    <div id="rooms" class="rooms"><div class="empty">No open lobbies. Be the first to ascend.</div></div>
+    <p id="landErr" class="err"></p>
+  </div>
+</div>
+
+<div id="lobby" class="screen hidden">
+  <div class="card wide">
+    <div class="lobbyhead">
+      <div><div class="small">Lobby code</div><div class="coderow"><div id="lobbyCode" class="code">····</div><button id="share" class="btn ghost">Copy invite</button></div></div>
+      <button id="leave" class="btn ghost">Leave</button>
+    </div>
+    <div id="slots" class="slots"></div>
+    <div id="opts" class="opts">
+      <div class="opt"><span>Length</span><div class="seg" data-opt="length"><button>Short</button><button>Standard</button><button>Long</button></div></div>
+      <div class="opt"><span>Difficulty</span><div class="seg" data-opt="difficulty"><button>Mild</button><button>Standard</button><button>Wrathful</button></div></div>
+    </div>
+    <div class="lobbyactions">
+      <button id="ready" class="btn big">Ready</button>
+      <button id="ascend" class="btn gold big hidden">Ascend!</button>
+    </div>
+    <p id="lobbyHint" class="small center"></p>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div>
+  <div id="topleft">
+    <div class="hpwrap"><div id="hpbar"></div><div id="hptext">100</div></div>
+    <div id="ammo"><span id="ammoN">30</span><small>/30</small><div id="reloadbar"><i></i></div></div>
+    <div id="flask" title="Ambrosia Flask: full heal (Q)"><span id="flaskN">2</span><small> flask</small><div id="drinkbar"><i></i></div></div>
+  </div>
+  <div id="topmid">
+    <div id="objective">Activate the Ascension Beacons</div>
+    <div id="objbar"><i></i></div>
+    <div id="wave">Wave 0</div>
+  </div>
+  <div id="topright">
+    <div id="team"></div>
+    <div id="mercies" title="Divine Mercies: free squad revives"></div>
+  </div>
+  <div id="markers"></div>
+  <div id="deadmsg" class="hidden"><b>YOU HAVE BEEN DE-ASCENDED</b><span id="deadsub">Awaiting a Resurrection Bell…</span></div>
+  <div id="miracles"></div>
+  <div id="touch" class="hidden">
+    <div id="zoneL" class="zone"><div class="stick"><i></i></div></div>
+    <div id="zoneR" class="zone"><div class="stick"><i></i></div></div>
+    <button id="btnMiracle" class="tbtn gold">Miracle</button>
+    <button id="btnDive" class="tbtn">Dive</button>
+    <button id="btnReload" class="tbtn sm">⟳</button>
+    <button id="btnFlask" class="tbtn sm green">Flask</button>
+    <div id="swipepad" class="hidden">
+      <div class="dpad">
+        <button class="dp" data-d="U">▲</button><button class="dp" data-d="L">◀</button><div id="padarrows"></div><button class="dp" data-d="R">▶</button><button class="dp" data-d="D">▼</button>
+      </div>
+      <div class="padhint">tap the arrows or swipe</div>
+    </div>
+  </div>
+</div>
+
+<div id="summary" class="screen hidden">
+  <div class="card wide">
+    <h1 id="sumTitle" class="logo">Ascension Complete</h1>
+    <p id="sumTag" class="tag"></p>
+    <table id="sumTable"></table>
+    <button id="toLobby" class="btn gold big">Return to Lobby</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<div id="help" class="screen hidden">
+  <div class="card wide">
+    <div class="lobbyhead"><h2 class="logo sm">How to <span>play</span></h2><button id="helpClose" class="btn ghost">Close</button></div>
+    <div class="howgrid">
+      <div><b>Mission</b><br/>Stand in the blue rings to activate every Ascension Beacon (enemies in the ring stall it), then hold the golden beam in the centre for 20 seconds. Friendly fire is <b>on</b>. The edge is <b>real</b>.</div>
+      <div><b>Touch</b><br/>Left stick moves. Right stick aims and fires while you hold it. <b>Dive</b> dodges, <b>Flask</b> heals to full (1.2s, do not get hit), ⟳ reloads.<br/>Tap <b>Miracle</b>, then tap or swipe the combo; it is thrown where you aim.</div>
+      <div><b>Desktop</b><br/>WASD move · Mouse aim and fire · Space dive · R reload · Q flask<br/>Hold <kbd>Shift</kbd> and tap the combo on arrows or WASD; it is thrown at the cursor.</div>
+    </div>
+    <table id="helpMir"></table>
+  </div>
+</div>
+
+<div id="rotate" class="hidden">↻ Rotate your phone to landscape for the best view</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

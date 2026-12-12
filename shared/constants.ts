@@ -1,0 +1,98 @@
+// Shared between the authoritative server and the client renderer.
+
+export const TICK_RATE = 30;
+export const PATCH_MS = 50;
+export const MAX_PLAYERS = 4;
+
+export interface PlatformDef { x: number; z: number; w: number; d: number }
+/** Floating marble platforms. Top surface is y = 0. */
+export const PLATFORMS: PlatformDef[] = [
+  { x: 0, z: 0, w: 44, d: 44 },
+  { x: 0, z: -30, w: 18, d: 16 },
+  { x: 0, z: 30, w: 18, d: 16 },
+  { x: 30, z: 0, w: 16, d: 18 },
+  { x: -30, z: 0, w: 16, d: 18 },
+];
+export const PLATFORM_THICKNESS = 2;
+export const KILL_Y = -14;
+
+export function onPlatform(x: number, z: number, margin = 0): boolean {
+  for (const p of PLATFORMS) {
+    if (Math.abs(x - p.x) <= p.w / 2 - margin && Math.abs(z - p.z) <= p.d / 2 - margin) return true;
+  }
+  return false;
+}
+
+/** Possible Ascension Beacon sites (one per annex). */
+export const BEACON_SITES = [
+  { x: 0, z: -31 },
+  { x: 31, z: 0 },
+  { x: -31, z: 0 },
+  { x: 0, z: 31 },
+];
+export const BEACON_RADIUS = 4;
+export const EXTRACT_RADIUS = 6.5;
+export const EXTRACT_SECONDS = 20;
+
+export const PLAYER_COLORS = ['#ffd24a', '#4ad6ff', '#ff6fa8', '#8dff6a', '#b78bff', '#ff9a3d'];
+
+export const PLAYER = {
+  radius: 0.6,
+  hp: 100,
+  speed: 7.2,
+  mag: 30,
+  fireInterval: 0.115,
+  reload: 1.4,
+  bulletSpeed: 42,
+  bulletDamage: 12,
+  bulletLife: 0.8,
+  diveCooldown: 1.1,
+};
+
+export const enum EnemyType { Cherub = 0, Spitter = 1, Golem = 2, Weaver = 3 }
+export const ENEMY_NAMES = ['Cherub Swarmer', 'Seraphim Spitter', 'Gilded Golem', 'Halo Weaver'];
+export const ENEMY = [
+  { radius: 0.42, hp: 22, speed: 7.0, mass: 1, cost: 1 },
+  { radius: 0.6, hp: 60, speed: 4.2, mass: 4, cost: 3 },
+  { radius: 1.35, hp: 520, speed: 2.6, mass: 90, cost: 9 },
+  { radius: 0.7, hp: 130, speed: 3.4, mass: 3, cost: 6 },
+];
+/** Enemy.state values */
+export const enum EState { Move = 0, Windup = 1, Charge = 2, Stun = 3, Cast = 4, Falling = 5 }
+
+export const enum PropKind { Pillar = 0, Block = 1 }
+export const PILLAR = { half: [0.6, 2, 0.6] as [number, number, number], mass: 28 };
+export const BLOCK = { half: [0.8, 0.8, 0.8] as [number, number, number], mass: 6, hp: 90 };
+
+export const enum ShotKind { Bullet = 0, Orb = 1 }
+
+export const enum MiracleKind { Wrath = 0, Smite = 1, Dome = 2, Bell = 3 }
+/** Miracle.state values */
+export const enum MState { Fly = 0, Telegraph = 1, Active = 2 }
+export type Dir = 'U' | 'D' | 'L' | 'R';
+export interface MiracleDef {
+  kind: MiracleKind; name: string; combo: Dir[]; cooldown: number; telegraph: number; radius: number; duration: number; color: string; blurb: string;
+}
+export const MIRACLES: MiracleDef[] = [
+  { kind: MiracleKind.Wrath, name: 'Wrath Bomb', combo: ['L', 'R', 'L'], cooldown: 6, telegraph: 0.8, radius: 4.5, duration: 0, color: '#ff8a3d', blurb: 'Quick holy blast' },
+  { kind: MiracleKind.Smite, name: 'Smite Beam', combo: ['U', 'R', 'D', 'D'], cooldown: 28, telegraph: 2.0, radius: 8, duration: 0, color: '#ffe066', blurb: 'Orbital laser. RUN.' },
+  { kind: MiracleKind.Dome, name: 'Sanctuary Dome', combo: ['D', 'L', 'U', 'R'], cooldown: 30, telegraph: 0, radius: 5.2, duration: 9, color: '#6ad8ff', blurb: 'Blocks orbs, repels swarm' },
+  { kind: MiracleKind.Bell, name: 'Resurrection Bell', combo: ['U', 'D', 'R', 'L', 'U'], cooldown: 40, telegraph: 1.4, radius: 2.6, duration: 0, color: '#c7ff8a', blurb: 'Revives the fallen. Crushes the rest.' },
+];
+
+/** Enemy budget multiplier by number of players (index = players - 1). */
+export const DIFFICULTY = [0.45, 0.65, 0.85, 1.0];
+/** Host-selectable mission options (index = GameState.length / GameState.difficulty). */
+export const LENGTHS = [
+  { name: 'Short', beacons: 2, activate: 14 },
+  { name: 'Standard', beacons: 3, activate: 16 },
+  { name: 'Long', beacons: 4, activate: 21 },
+];
+export const DIFFICULTIES = [
+  { name: 'Mild', budget: 0.7, mercies: 1 },
+  { name: 'Standard', budget: 1, mercies: 0 },
+  { name: 'Wrathful', budget: 1.4, mercies: -1 },
+];
+export const FLASK = { start: 2, max: 2, drink: 1.2 };
+
+export const DIR_VEC: Record<Dir, [number, number]> = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
