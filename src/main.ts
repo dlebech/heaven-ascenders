@@ -5,7 +5,7 @@ import { loadModels, makeModel, type ModelName } from './models.ts';
 import { Input, IS_TOUCH } from './input.ts';
 // @ts-ignore plain JS module (Web Audio synth)
 import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
-import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, ENEMY, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, type Dir } from '../shared/constants.ts';
+import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, MIRACLE_INFO, ENEMY, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, type Dir } from '../shared/constants.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
@@ -222,11 +222,11 @@ $('helpClose').onclick = () => show('help', false);
 
 // ---- enemy gallery: portraits are rendered once from the real models, on first open
 let foesBuilt = false;
-function portrait(name: ModelName, r: THREE.WebGLRenderer): string {
+function portrait(name: ModelName, r: THREE.WebGLRenderer, glow?: string): string {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8fa6c8, 1.5));
   const sun = new THREE.DirectionalLight(0xfff2d6, 2.2); sun.position.set(3, 6, 5); scene.add(sun);
-  const m = makeModel(name); m.rotation.y = -0.55; scene.add(m);
+  const m = makeModel(name, glow ? { glow } : undefined); m.rotation.y = -0.55; scene.add(m);
   const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
   const rad = Math.max(size.x, size.y, size.z) * 0.62;
   const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
@@ -250,13 +250,22 @@ function buildFoes() {
       <div class="foestats"><span>Health ${e.hp}<u><s style="width:${Math.max(4, (e.hp / maxHp) * 100)}%"></s></u></span><span>Speed<u><s style="width:${(e.speed / maxSp) * 100}%"></s></u></span></div>
       <p>${f.does}</p><p class="tip"><b>Counter:</b> ${f.tip}</p></div></div>`;
   }).join('');
+  $('helpMirs').innerHTML = MIRACLE_INFO.map((f, i) => {
+    const m = MIRACLES[i];
+    let img = '';
+    try { if (r) img = `<img alt="" src="${portrait(f.model as ModelName, r, m.color)}"/>`; } catch { /* portrait is optional */ }
+    return `<div class="foe"><div class="foepic" style="background: radial-gradient(circle at 50% 40%, #fff, ${m.color})">${img}</div><div class="foetxt">
+      <div class="foehead"><b>${m.name}</b><span class="role">${f.role}</span><span class="combo">${m.combo.map((d) => ARROW[d]).join('')}</span></div>
+      <div class="foestats"><span class="plain">Cooldown ${m.cooldown}s</span><span class="plain">Radius ${m.radius} m</span>${f.dmg ? `<span class="plain">Damage ${f.dmg}</span>` : m.duration ? `<span class="plain">Lasts ${m.duration}s</span>` : ''}</div>
+      <p>${f.does}</p><p class="tip"><b>Use it:</b> ${f.tip}</p></div></div>`;
+  }).join('') + `<p class="galnote">Every Miracle is a thrown beacon: it bounces and rolls before it sticks, and blasts hurt teammates as much as enemies.</p>`;
   r?.dispose();
 }
 $('helpTabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-  const foes = (b as HTMLElement).dataset.tab === 'foes';
+  const tab = (b as HTMLElement).dataset.tab;
   $('helpTabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  if (foes) buildFoes();
-  show('helpFoes', foes); show('helpHow', !foes); sfx.ui();
+  if (tab !== 'how') buildFoes();
+  show('helpFoes', tab === 'foes'); show('helpMirs', tab === 'mirs'); show('helpHow', tab === 'how'); sfx.ui();
 }));
 $('help').addEventListener('pointerdown', (e) => { if (e.target === $('help')) show('help', false); });
 

@@ -50,6 +50,13 @@ export const PLAYER = {
 };
 
 export const enum EnemyType { Cherub = 0, Spitter = 1, Golem = 2, Weaver = 3 }
+/** Miracle gallery text (index = MiracleKind). Numbers come from MIRACLES and server/Game.ts. */
+export const MIRACLE_INFO = [
+  { model: 'miracle', role: 'Blast', dmg: 95, does: 'A small beacon that bounces, sticks and goes off in under a second. Damage falls off toward the rim, and the shove matters as much as the damage.', tip: 'Your bread and butter: clear cherub packs, pop Weaver shields, and knock things off the edge. It will knock you off too.' },
+  { model: 'miracle', role: 'Nuke', dmg: 380, does: 'Marks a huge red circle, then two seconds later a beam from above erases nearly everything in it. Kills teammates standing near the middle.', tip: 'Call it out, throw it, and leave. Best on a golem, or on the horde piling into a beacon ring.' },
+  { model: 'miracle', role: 'Shelter', dmg: 0, does: 'A dome that lasts 9 seconds. It swallows seraphim orbs and pushes enemies out, cherubs hardest. Golems walk straight through.', tip: 'Drop it on a beacon ring or the extraction pad, or over yourself to drink a flask in peace.' },
+  { model: 'pod', role: 'Revive', dmg: 260, does: 'A bell drops from the sky. Every fallen teammate comes back at the spot where it lands, and anything underneath is crushed.', tip: 'Aim at safe ground away from edges, since that is where your squad reappears. With nobody down it is still a very heavy bell.' },
+] as const;
 /** Enemy gallery text (index = EnemyType). Numbers quoted here come from ENEMY and server/Game.ts. */
 export const ENEMY_INFO = [
   { model: 'cherub', role: 'Swarm', threat: 1, does: 'Rushes you in packs and nibbles for 7 a bite. Dies to a stiff breeze.', tip: 'Bullets shove them, so sweep them off the edge. A Sanctuary Dome flings them away.' },
