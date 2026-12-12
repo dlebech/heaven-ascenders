@@ -91,7 +91,6 @@ export class Input {
     }
     const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.onFirstGesture(); fn(); });
     press('btnDive', () => this.onDive());
-    press('btnReload', () => this.onReload());
     press('btnFlask', () => this.onFlask());
     press('btnMiracle', () => this.setDial(!this.dialing));
     const pad = $('swipepad');

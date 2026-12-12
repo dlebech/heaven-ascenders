@@ -138,7 +138,6 @@ kbd { background: #fff; border: 1px solid #b8c3da; border-bottom-width: 2px; bor
 .tbtn:active, .tbtn.on { transform: scale(0.92); filter: brightness(1.2); }
 #btnMiracle { right: calc(14px + var(--safe-r)); bottom: calc(190px + var(--safe-b)); }
 #btnDive { right: calc(176px + var(--safe-r)); bottom: calc(112px + var(--safe-b)); }
-#btnReload { right: calc(96px + var(--safe-r)); bottom: calc(196px + var(--safe-b)); }
 #swipepad { position: absolute; right: 0; top: 0; bottom: 0; width: 56%; pointer-events: auto; touch-action: none; background: radial-gradient(circle at 60% 55%, rgba(255, 217, 120, 0.35), rgba(27, 42, 74, 0.25) 70%); display: grid; place-items: center; }
 .padring { width: min(200px, 46vh); aspect-ratio: 1; border-radius: 50%; border: 3px dashed #fff; display: grid; place-items: center; align-content: center; color: #fff; text-shadow: 0 1px 4px rgba(20,50,100,0.9); pointer-events: none; }
 .padring span { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; }
@@ -189,7 +188,7 @@ body.touch #toasts { top: 24%; }
 #drinkbar i { display: block; height: 100%; width: 0; background: #b6ffcf; }
 .tbtn.green { background: linear-gradient(#9ff0bd, #3fbf6f); color: var(--ink); font-size: 12px; }
 .tbtn.green.none { filter: grayscale(1); opacity: 0.5; }
-#btnFlask { right: calc(180px + var(--safe-r)); bottom: calc(196px + var(--safe-b)); }
+#btnFlask { right: calc(104px + var(--safe-r)); bottom: calc(196px + var(--safe-b)); }
 #zoneR .stick.firing i { background: #ff6a5a; box-shadow: 0 0 14px rgba(255, 90, 70, 0.9); }
 #swipepad { align-content: center; gap: 8px; }
 .dpad { display: grid; grid-template-columns: repeat(3, min(74px, 19vh)); grid-template-rows: repeat(3, min(74px, 19vh)); gap: 6px; }
@@ -206,7 +205,7 @@ body.touch #toasts { top: 24%; }
 /* dialing: the pad owns the right side; other action buttons step aside, Miracle becomes Cancel */
 #swipepad { justify-items: end; padding-right: calc(104px + var(--safe-r)); background: linear-gradient(90deg, rgba(27, 42, 74, 0) 0%, rgba(27, 42, 74, 0.5) 45%); }
 #swipepad .padhint { margin-right: 18px; }
-#touch.dialing #btnDive, #touch.dialing #btnReload, #touch.dialing #btnFlask, #touch.dialing #zoneR .stick { display: none; }
+#touch.dialing #btnDive, #touch.dialing #btnFlask, #touch.dialing #zoneR .stick { display: none; }
 #btnMiracle { z-index: 5; }
 #touch.dialing #btnMiracle { background: rgba(27, 42, 74, 0.8); color: #fff; }
 @media (max-height: 430px) { .screen { padding-top: 6px; } #lobby .card { margin-top: 30px; } }
@@ -280,7 +279,6 @@ body.training #toasts { top: 52%; }
 .foepic.live canvas { width: 100%; height: 100%; display: block; }
 
 /* menu: leave button, and a readable Reload button */
-.tbtn.txt { font-size: 11px; font-weight: 800; letter-spacing: 0.02em; }
 .btn.danger { color: #b3261e; border-color: #e6b0ac; margin-left: auto; margin-right: 8px; white-space: nowrap; }
 .btn.danger.armed { background: #b3261e; color: #fff; border-color: #b3261e; }
 #help .lobbyhead { gap: 8px; flex-wrap: wrap; }
