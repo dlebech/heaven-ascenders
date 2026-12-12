@@ -1,12 +1,12 @@
 # Heavenascenders — one Node process serves the built client and the Colyseus game server.
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-slim
+FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=2567
 COPY package*.json ./
