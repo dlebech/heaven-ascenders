@@ -49,17 +49,31 @@ export const PLAYER = {
   diveCooldown: 1.1,
 };
 
+/** Weapons. Rifle is the standard issue; the others drop from broken blocks and last PICKUP.duration seconds. */
+export const enum WeaponKind { Rifle = 0, MachineGun = 1, Flamethrower = 2 }
+export const WEAPONS = [
+  { name: 'Rifle', interval: PLAYER.fireInterval, damage: PLAYER.bulletDamage, speed: PLAYER.bulletSpeed, life: PLAYER.bulletLife, spread: 0.035, color: '#ffe9a0' },
+  { name: 'Machine gun', interval: 0.055, damage: 11, speed: 46, life: 0.8, spread: 0.075, color: '#7fd4ff' },
+  // flame puffs are slow, short-lived and burn through everything they pass, teammates included
+  { name: 'Flamethrower', interval: 0.08, damage: 8, speed: 15, life: 0.45, spread: 0.2, color: '#ff8a3d' },
+];
+/** chance: per broken block; life: seconds it lies on the ground; duration: seconds the weapon lasts once picked up */
+export const PICKUP = { chance: 1 / 3, life: 25, duration: 10, radius: 1.3 };
+/** Share of flamethrower damage that teammates take. */
+export const FLAME_FF = 0.35;
+
 export const enum EnemyType { Cherub = 0, Spitter = 1, Golem = 2, Weaver = 3 }
 /** Miracle gallery text (index = MiracleKind). Numbers come from MIRACLES and server/Game.ts. */
 export const MIRACLE_INFO = [
-  { model: 'miracle', role: 'Blast', dmg: 95, does: 'A small beacon that bounces, sticks and goes off in under a second. Damage falls off toward the rim, and the shove matters as much as the damage.', tip: 'Your bread and butter: clear cherub packs, pop Weaver shields, and knock things off the edge. It will knock you off too.' },
+  { model: 'miracle', role: 'Blast', dmg: 95, does: 'A small beacon that sticks where it lands and goes off in under a second. Damage falls off toward the rim, and the shove matters as much as the damage.', tip: 'Your bread and butter: clear cherub packs, pop Weaver shields, and knock things off the edge. It will knock you off too.' },
   { model: 'miracle', role: 'Nuke', dmg: 380, does: 'Marks a huge red circle, then two seconds later a beam from above erases nearly everything in it. Kills teammates standing near the middle.', tip: 'Call it out, throw it, and leave. Best on a golem, or on the horde piling into a beacon ring.' },
   { model: 'miracle', role: 'Shelter', dmg: 0, does: 'A dome that lasts 9 seconds. It swallows seraphim orbs and pushes enemies out, cherubs hardest. Golems walk straight through.', tip: 'Drop it on a beacon ring or the extraction pad, or over yourself to drink a flask in peace.' },
   { model: 'pod', role: 'Revive', dmg: 260, does: 'A bell drops from the sky. Every fallen teammate comes back at the spot where it lands, and anything underneath is crushed.', tip: 'Aim at safe ground away from edges, since that is where your squad reappears. With nobody down it is still a very heavy bell.' },
+  { model: 'miracle', role: 'Escape', dmg: 12, does: 'No throw: it goes off around you at once. Every enemy within reach is flung away, cherubs furthest. Golems feel it but do not budge. You and your teammates are not hurt or moved.', tip: 'Dial it when the cherubs are on top of you. Stand with your back to the middle and it sweeps them off the edge.' },
 ] as const;
 /** Enemy gallery text (index = EnemyType). Numbers quoted here come from ENEMY and server/Game.ts. */
 export const ENEMY_INFO = [
-  { model: 'cherub', role: 'Swarm', threat: 1, does: 'Rushes you in packs and nibbles for 7 a bite. Dies to a stiff breeze.', tip: 'Bullets shove them, so sweep them off the edge. A Sanctuary Dome flings them away.' },
+  { model: 'cherub', role: 'Swarm', threat: 1, does: 'Rushes you in packs and nibbles for 7 a bite. Dies to a stiff breeze.', tip: 'Bullets shove them, so sweep them off the edge. A Holy Shockwave or a Sanctuary Dome flings them away, and a flamethrower burns through the whole pack.' },
   { model: 'seraphim', role: 'Ranged', threat: 2, does: 'Keeps its distance, strafes, and spits a slow orb (14 damage) every couple of seconds, aimed where you are heading.', tip: 'Sidestep the orbs or stand in a Sanctuary Dome, which eats them. Cover blocks work too.' },
   { model: 'golem', role: 'Tank', threat: 4, does: 'Lands with a shockwave, shrugs off 60% of bullet damage, punches for 22 and winds up a charge that hits for 34 and launches you. The charge smashes blocks and its own allies.', tip: 'Dive sideways when it locks on. Bait it into a pillar or let the charge finish: while stunned it takes full damage. Smite Beam it, or let it run off the edge.' },
   { model: 'weaver', role: 'Support', threat: 3, does: 'Hangs back and alternates two spells: summoning three cherubs, and shielding every nearby enemy for 7 seconds (golems get a thicker shield).', tip: 'Kill it first. Shields pop under fire or explosions, and a Weaver never shields another Weaver.' },
@@ -78,9 +92,9 @@ export const enum PropKind { Pillar = 0, Block = 1 }
 export const PILLAR = { half: [0.6, 2, 0.6] as [number, number, number], mass: 28 };
 export const BLOCK = { half: [0.8, 0.8, 0.8] as [number, number, number], mass: 6, hp: 90 };
 
-export const enum ShotKind { Bullet = 0, Orb = 1 }
+export const enum ShotKind { Bullet = 0, Orb = 1, Flame = 2 }
 
-export const enum MiracleKind { Wrath = 0, Smite = 1, Dome = 2, Bell = 3 }
+export const enum MiracleKind { Wrath = 0, Smite = 1, Dome = 2, Bell = 3, Shock = 4 }
 /** Miracle.state values */
 export const enum MState { Fly = 0, Telegraph = 1, Active = 2 }
 export type Dir = 'U' | 'D' | 'L' | 'R';
@@ -91,8 +105,13 @@ export const MIRACLES: MiracleDef[] = [
   { kind: MiracleKind.Wrath, name: 'Wrath Bomb', combo: ['L', 'R', 'L'], cooldown: 6, telegraph: 0.8, radius: 4.5, duration: 0, color: '#ff8a3d', blurb: 'Quick holy blast' },
   { kind: MiracleKind.Smite, name: 'Smite Beam', combo: ['U', 'R', 'D', 'D'], cooldown: 28, telegraph: 2.0, radius: 8, duration: 0, color: '#ffe066', blurb: 'Orbital laser. RUN.' },
   { kind: MiracleKind.Dome, name: 'Sanctuary Dome', combo: ['D', 'L', 'U', 'R'], cooldown: 30, telegraph: 0, radius: 5.2, duration: 9, color: '#6ad8ff', blurb: 'Blocks orbs, repels swarm' },
-  { kind: MiracleKind.Bell, name: 'Resurrection Bell', combo: ['U', 'D', 'R', 'L', 'U'], cooldown: 40, telegraph: 1.4, radius: 2.6, duration: 0, color: '#c7ff8a', blurb: 'Revives the fallen. Crushes the rest.' },
+  { kind: MiracleKind.Bell, name: 'Resurrection Bell', combo: ['R', 'R', 'R'], cooldown: 40, telegraph: 1.4, radius: 2.6, duration: 0, color: '#c7ff8a', blurb: 'Revives the fallen. Crushes the rest.' },
+  { kind: MiracleKind.Shock, name: 'Holy Shockwave', combo: ['D', 'D'], cooldown: 10, telegraph: 0, radius: 5.5, duration: 0, color: '#d9b8ff', blurb: 'Flings foes away from you' },
 ];
+/** Miracle throw range in metres. The server clamps to it and the client's aim marker shows the same. */
+export const THROW = { min: 2.5, max: 18 };
+/** Holy Shockwave: damage to every enemy in reach, and how fast a cherub leaves. */
+export const SHOCK = { damage: 12, push: 17 };
 
 /** Enemy budget multiplier by number of players (index = players - 1). */
 export const DIFFICULTY = [0.45, 0.65, 0.85, 1.0];
@@ -111,7 +130,7 @@ export const DIFFICULTIES = [
   { name: 'Wrathful', budget: 1.4, mercies: -1, dmg: 1, golemWave: 3, weaverWave: 2, maxGolems: 0, waveGap: 1, contested: 0, flasks: 2, regenDelay: 6 },
 ];
 /** Training Grounds steps (index = GameState.tstep). The last one is free practice. */
-export const TUTORIAL_STEPS = ['move', 'dive', 'shoot', 'flask', 'wrath', 'smite', 'dome', 'bell', 'beacon', 'free'] as const;
+export const TUTORIAL_STEPS = ['move', 'dive', 'shoot', 'flask', 'wrath', 'shock', 'smite', 'dome', 'bell', 'beacon', 'free'] as const;
 export const FLASK = { start: 2, max: 2, drink: 1.2 };
 
 export const DIR_VEC: Record<Dir, [number, number]> = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };

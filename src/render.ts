@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeModel, materialsOf } from './models.ts';
 import {
   PLATFORMS, PLATFORM_THICKNESS, BEACON_RADIUS, EXTRACT_RADIUS, ENEMY, EnemyType, EState, PropKind, ShotKind,
-  MiracleKind, MState, MIRACLES,
+  MiracleKind, MState, MIRACLES, WEAPONS, WeaponKind,
 } from '../shared/constants.ts';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -22,7 +22,29 @@ interface EnemyView {
   tele?: THREE.Mesh; shield?: THREE.Mesh; cast?: THREE.Mesh; bar?: THREE.Sprite; barBg?: THREE.Sprite; seed: number;
 }
 interface PropView { g: THREE.Object3D; kind: number; lastHp: number; mats: THREE.MeshStandardMaterial[]; flash: number }
-interface ShotView { m: THREE.Mesh; vx: number; vz: number; kind: number }
+interface ShotView { m: THREE.Mesh; vx: number; vz: number; kind: number; age: number }
+interface PickupView { g: THREE.Group; gun: THREE.Object3D; ring: THREE.Mesh }
+
+/** Dropped weapons are a few boxes each: the committed .glb models come out of Blender and are not hand-edited. */
+function weaponModel(kind: number) {
+  const g = new THREE.Group();
+  const col = new THREE.Color(WEAPONS[kind]?.color ?? '#ffffff');
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2b3550, roughness: 0.5, metalness: 0.4 });
+  const glow = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7, roughness: 0.4 });
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); };
+  if (kind === WeaponKind.Flamethrower) {
+    box(0.9, 0.2, 0.2, 0.1, 0, 0, dark);            // barrel
+    box(0.22, 0.3, 0.3, 0.62, 0, 0, glow);          // nozzle
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.7, 12), glow); tank.rotation.z = Math.PI / 2; tank.position.set(-0.15, -0.3, 0); g.add(tank);
+    box(0.14, 0.3, 0.14, -0.45, -0.1, 0, dark);     // grip
+  } else {
+    box(1.2, 0.16, 0.16, 0.2, 0.02, 0, dark);       // long barrel
+    box(0.6, 0.3, 0.24, -0.25, 0, 0, glow);         // body
+    box(0.2, 0.5, 0.2, -0.15, -0.36, 0, dark);      // magazine
+    box(0.14, 0.26, 0.14, -0.5, -0.24, 0, dark);    // grip
+  }
+  return g;
+}
 interface MiracleView { g: THREE.Group; orb: THREE.Object3D; kind: number; state: number; ring?: THREE.Mesh; fill?: THREE.Mesh; extra?: THREE.Object3D; t0: number; trailT: number }
 interface ObjView { g: THREE.Group; crystal?: THREE.Object3D; crystalMat?: THREE.MeshStandardMaterial; ring: THREE.Mesh; fill: THREE.Mesh; beam: THREE.Mesh; active: boolean }
 interface Effect { update(dt: number): boolean }
@@ -47,6 +69,8 @@ export class Renderer3D {
   private shots = new Map<string, ShotView>();
   private miracles = new Map<string, MiracleView>();
   private objectives = new Map<string, ObjView>();
+  private pickups = new Map<string, PickupView>();
+  private aimRing: THREE.Group; private aimRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
   private effects: Effect[] = [];
   private clouds: THREE.InstancedMesh;
   private cloudData: { x: number; y: number; z: number; s: number; v: number }[] = [];
@@ -68,6 +92,8 @@ export class Renderer3D {
   private bulletMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0 });
   private orbGeo = new THREE.IcosahedronGeometry(0.34, 1);
   private orbMat = new THREE.MeshBasicMaterial({ color: 0xff5fd2 });
+  private flameGeo = new THREE.IcosahedronGeometry(0.3, 1);
+  private flameMat = new THREE.MeshBasicMaterial({ color: 0xff6a14, transparent: true, opacity: 0.62, depthWrite: false });
   private ringGeo = new THREE.RingGeometry(0.93, 1, 56).rotateX(-Math.PI / 2);
   private discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
   private sphereGeo = new THREE.SphereGeometry(1, 20, 14);
@@ -132,6 +158,12 @@ export class Renderer3D {
 
     this.markRing = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0x3fdc7a, transparent: true, opacity: 0.9, depthWrite: false }));
     this.markRing.position.y = 0.06; this.markRing.visible = false; this.scene.add(this.markRing);
+
+    // where a miracle will land: an outline the size of its blast, and a dot at the centre
+    this.aimRing = new THREE.Group();
+    const aimOut = new THREE.Mesh(this.ringGeo, this.aimRingMat); aimOut.name = 'out';
+    const aimDot = new THREE.Mesh(this.discGeo, this.aimRingMat); aimDot.scale.setScalar(0.28);
+    this.aimRing.add(aimOut, aimDot); this.aimRing.position.y = 0.09; this.aimRing.visible = false; this.scene.add(this.aimRing);
 
     // local aim guide
     this.aimLine = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 9).rotateX(-Math.PI / 2).translate(0, 0, 5.6),
@@ -266,13 +298,23 @@ export class Renderer3D {
     this.shakeAmt = Math.min(2.2, Math.max(this.shakeAmt, amount));
   }
 
+  /** Shows the landing ring for a miracle being aimed. Call with no arguments to hide it. */
+  aimMarker(x?: number, z?: number, radius = 1, color = '#ffffff') {
+    this.aimRing.visible = x !== undefined && z !== undefined;
+    if (x === undefined || z === undefined) return;
+    this.aimRing.position.x = x; this.aimRing.position.z = z;
+    this.aimRing.getObjectByName('out')!.scale.setScalar(radius);
+    this.aimRingMat.color.set(color);
+    this.aimRingMat.opacity = 0.75 + 0.2 * Math.sin(this.time * 9);
+  }
+
   /** Server-broadcast one-shot effects. */
   fx(type: string, x: number, z: number, a: number, _b: number | string) {
     switch (type) {
       case 'boom': {
         const big = a >= 7;
         const kind = _b as number;
-        const col = kind === MiracleKind.Smite ? 0xfff0a0 : kind === MiracleKind.Bell ? 0xd8ffb0 : 0xffa24a;
+        const col = kind === MiracleKind.Smite ? 0xfff0a0 : kind === MiracleKind.Bell ? 0xd8ffb0 : kind === MiracleKind.Shock ? 0xd9b8ff : 0xffa24a;
         this.flashFx(x, 0.5, z, a * 0.9, big ? 0.55 : 0.4, col);
         this.ringFx(x, z, 1, a * 1.5, big ? 0.7 : 0.5, 0xffffff);
         this.ringFx(x, z, 0.5, a, 0.9, col, 0.6);
@@ -284,8 +326,8 @@ export class Renderer3D {
         break;
       }
       case 'hit': {
-        const col = a === 1 ? 0xff5a5a : a === 2 ? 0x8ae8ff : a === 3 ? 0xf2efe6 : 0xffe9a0;
-        this.emit(x, 1, z, a === 3 ? 3 : 5, col, 5, 0.3, 0.2, 10, 0.5);
+        const col = a === 1 ? 0xff5a5a : a === 2 ? 0x8ae8ff : a === 3 ? 0xf2efe6 : a === 4 ? 0xff7a2a : 0xffe9a0;
+        this.emit(x, 1, z, a === 3 ? 3 : 5, col, a === 4 ? 2.5 : 5, 0.3, 0.2, a === 4 ? -4 : 10, 0.5);
         break;
       }
       case 'edie': {
@@ -299,6 +341,7 @@ export class Renderer3D {
       }
       case 'pdie': this.emit(x, 1, z, 40, 0xffffff, 8, 1.2, 0.35, 8, 1.2); this.emit(x, 1, z, 20, 0xffd24a, 6, 1.4, 0.3, 4, 1.6); this.ringFx(x, z, 0.5, 4, 0.5, 0xff8a8a); this.shake(0.6, x, z); break;
       case 'break': this.emit(x, 0.8, z, 22, 0xf4f1ea, 8, 1.0, 0.5, 20, 0.9); this.emit(x, 0.8, z, 6, 0xf2c14e, 7, 0.9, 0.3, 20, 1); this.shake(0.35, x, z); break;
+      case 'pickup': { const c = new THREE.Color(WEAPONS[a]?.color ?? '#ffffff').getHex(); this.ringFx(x, z, 0.4, 3, 0.45, c); this.emit(x, 1, z, 18, c, 5, 0.7, 0.26, -2, 1); break; }
       case 'spawn': this.ringFx(x, z, 3.5, 0.6, 0.9, 0xff9ad5, 0.8); break;
       case 'thud': this.ringFx(x, z, 1, 7, 0.5, 0xffffff, 0.9); this.emit(x, 0.2, z, 26, 0xe9e4da, 9, 0.8, 0.5, 10, 0.4); this.shake(1.3, x, z); break;
       case 'bonk': this.emit(x, 1.2, z, 12, 0xfff3a0, 9, 0.5, 0.35, 12, 0.8); this.ringFx(x, z, 0.3, 2.6, 0.25, 0xffffff); this.shake(0.8, x, z); break;
@@ -556,18 +599,42 @@ export class Renderer3D {
     });
     for (const [id, v] of this.props) if (!seen.has(id)) { this.scene.remove(v.g); this.props.delete(id); }
 
+    // ---- dropped weapons: they spin and bob, and blink when about to vanish
+    seen.clear();
+    state.pickups?.forEach((s: any, id: string) => {
+      seen.add(id);
+      let v = this.pickups.get(id);
+      if (!v) {
+        const g = new THREE.Group(); g.position.set(s.x, 0, s.z);
+        const gun = weaponModel(s.kind); gun.scale.setScalar(1.25); g.add(gun);
+        const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: WEAPONS[s.kind]?.color ?? '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }));
+        ring.position.y = 0.06; g.add(ring);
+        this.scene.add(g);
+        v = { g, gun, ring }; this.pickups.set(id, v);
+      }
+      v.gun.position.y = 1.15 + Math.sin(this.time * 3) * 0.15; v.gun.rotation.y = this.time * 2.2;
+      v.ring.scale.setScalar(1.0 + 0.12 * Math.sin(this.time * 5));
+      v.g.visible = s.until - now > 5 || Math.sin(this.time * 14) > -0.3;
+    });
+    for (const [id, v] of this.pickups) if (!seen.has(id)) { this.scene.remove(v.g); this.pickups.delete(id); }
+
     // ---- shots
     seen.clear();
     state.shots.forEach((s: any, id: string) => {
       seen.add(id);
       let v = this.shots.get(id);
       if (!v) {
-        const m = new THREE.Mesh(s.kind === ShotKind.Orb ? this.orbGeo : this.bulletGeo, s.kind === ShotKind.Orb ? this.orbMat : this.bulletMat);
+        const m = s.kind === ShotKind.Flame ? new THREE.Mesh(this.flameGeo, this.flameMat)
+          : new THREE.Mesh(s.kind === ShotKind.Orb ? this.orbGeo : this.bulletGeo, s.kind === ShotKind.Orb ? this.orbMat : this.bulletMat);
         m.position.set(s.x, 1.0, s.z); m.rotation.y = Math.atan2(s.vx, s.vz);
         this.scene.add(m);
-        v = { m, vx: s.vx, vz: s.vz, kind: s.kind }; this.shots.set(id, v);
+        v = { m, vx: s.vx, vz: s.vz, kind: s.kind, age: 0 }; this.shots.set(id, v);
       }
-      v.m.position.x += v.vx * dt; v.m.position.z += v.vz * dt;
+      v.m.position.x += v.vx * dt; v.m.position.z += v.vz * dt; v.age += dt;
+      if (v.kind === ShotKind.Flame) {   // a puff that swells as it travels and sheds sparks
+        v.m.scale.setScalar(0.7 + v.age * 5.5);
+        if (Math.random() < 0.5) this.emit(v.m.position.x, 1, v.m.position.z, 1, Math.random() < 0.5 ? 0xffd24a : 0xff5a1a, 1.2, 0.3, 0.24, -6, 0.5);
+      }
       if (v.kind === ShotKind.Orb) { v.m.scale.setScalar(1 + Math.sin(this.time * 25) * 0.18); if (Math.random() < 0.35) this.emit(v.m.position.x, 1, v.m.position.z, 1, 0xff9ae6, 0.6, 0.35, 0.22, 0, 0.2); }
     });
     for (const [id, v] of this.shots) if (!seen.has(id)) { this.scene.remove(v.m); this.shots.delete(id); }

@@ -3,10 +3,10 @@ import { Client, type Room } from '@colyseus/sdk';
 import { Renderer3D } from './render.ts';
 import { loadModels, makeModel, type ModelName } from './models.ts';
 import { startMiraclePreviews } from './gallery.ts';
-import { Input, IS_TOUCH } from './input.ts';
+import { Input, IS_TOUCH, AIM_DEAD } from './input.ts';
 // @ts-ignore plain JS module (Web Audio synth)
 import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
-import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, MIRACLE_INFO, ENEMY, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, type Dir } from '../shared/constants.ts';
+import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, MIRACLE_INFO, ENEMY, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, WEAPONS, WeaponKind, PICKUP, THROW, type Dir } from '../shared/constants.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
@@ -152,10 +152,11 @@ const TUT: Record<(typeof TUTORIAL_STEPS)[number], { title: string; touch: strin
   dive: { title: 'Dive', touch: 'Tap <b>Dive</b> twice. It launches you where you are moving — great for dodging, terrible near edges.', desk: 'Press <b>Space</b> twice. It launches you where you are moving — great for dodging, terrible near edges.' },
   shoot: { title: 'Aim and fire', touch: 'Hold the <b>right stick</b> toward the cherubs: it aims and fires for as long as you hold it. It reloads itself when the magazine runs dry.', desk: 'Aim with the <b>mouse</b> and hold the <b>left button</b> to shoot the cherubs. <b>R</b> reloads.' },
   flask: { title: 'Ambrosia Flask', touch: 'You are hurt. Tap <b>Flask</b> and stay out of trouble for 1.2 seconds to heal to full.', desk: 'You are hurt. Press <b>Q</b> and stay out of trouble for 1.2 seconds to heal to full.' },
-  wrath: { title: 'Miracle: Wrath Bomb', touch: 'Aim at the cherubs, tap <b>Miracle</b>, then tap <b>◀ ▶ ◀</b>. The beacon is thrown where you aim.', desk: 'Point at the cherubs, hold <b>Shift</b> and tap <b>◀ ▶ ◀</b> (arrows or A D A).' },
-  smite: { title: 'Miracle: Smite Beam', touch: 'Aim at the golem, tap <b>Miracle</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!', desk: 'Point at the golem, hold <b>Shift</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!' },
-  dome: { title: 'Miracle: Sanctuary Dome', touch: 'The seraphim are spitting orbs. Dial <b>▼ ◀ ▲ ▶</b> near yourself and stand inside the dome.', desk: 'The seraphim are spitting orbs. Hold <b>Shift</b>, dial <b>▼ ◀ ▲ ▶</b> near yourself and stand inside the dome.' },
-  bell: { title: 'Miracle: Resurrection Bell', touch: 'Dial <b>▲ ▼ ▶ ◀ ▲</b>. The bell revives fallen teammates and crushes whatever is under it — try the cherubs.', desk: 'Hold <b>Shift</b> and dial <b>▲ ▼ ▶ ◀ ▲</b>. The bell revives fallen teammates and crushes whatever is under it — try the cherubs.' },
+  wrath: { title: 'Miracle: Wrath Bomb', touch: 'Tap <b>Miracle</b> and tap <b>◀ ▶ ◀</b>. Then drag on the right side to move the ring onto the cherubs, and let go to throw.', desk: 'Point at the cherubs, hold <b>Shift</b> and tap <b>◀ ▶ ◀</b> (arrows or A D A).' },
+  shock: { title: 'Miracle: Holy Shockwave', touch: 'Cherubs all over you! Tap <b>Miracle</b> and tap <b>▼ ▼</b>. No aiming: it goes off around you and flings them away without hurting you.', desk: 'Cherubs all over you! Hold <b>Shift</b> and tap <b>▼ ▼</b>. No aiming: it goes off around you and flings them away without hurting you.' },
+  smite: { title: 'Miracle: Smite Beam', touch: 'Tap <b>Miracle</b>, dial <b>▲ ▶ ▼ ▼</b>, drag the ring onto the golem and let go. Then get out of the red circle!', desk: 'Point at the golem, hold <b>Shift</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!' },
+  dome: { title: 'Miracle: Sanctuary Dome', touch: 'The seraphim are spitting orbs. Dial <b>▼ ◀ ▲ ▶</b>, drop it close to yourself and stand inside the dome.', desk: 'The seraphim are spitting orbs. Hold <b>Shift</b>, dial <b>▼ ◀ ▲ ▶</b> near yourself and stand inside the dome.' },
+  bell: { title: 'Miracle: Resurrection Bell', touch: 'Dial <b>▶ ▶ ▶</b> and place it. The bell revives fallen teammates and crushes whatever is under it — try the cherubs.', desk: 'Hold <b>Shift</b> and dial <b>▶ ▶ ▶</b>. The bell revives fallen teammates and crushes whatever is under it — try the cherubs.' },
   beacon: { title: 'Ascension Beacon', touch: 'Stand in the blue ring until the beacon lights. In a mission, enemies inside the ring stall it.', desk: 'Stand in the blue ring until the beacon lights. In a mission, enemies inside the ring stall it.' },
   free: { title: 'Free practice', touch: 'Training complete! Small waves keep coming and nobody can die here. Tap <b>End training</b> when ready.', desk: 'Training complete! Small waves keep coming and nobody can die here. Click <b>End training</b> when ready.' },
 };
@@ -281,7 +282,7 @@ function buildFoes() {
       <div class="foehead"><b>${m.name}</b><span class="role">${f.role}</span><span class="combo">${m.combo.map((d) => ARROW[d]).join('')}</span></div>
       <div class="foestats"><span class="plain">Cooldown ${m.cooldown}s</span><span class="plain">Radius ${m.radius} m</span>${f.dmg ? `<span class="plain">Damage ${f.dmg}</span>` : m.duration ? `<span class="plain">Lasts ${m.duration}s</span>` : ''}</div>
       <p>${f.does}</p><p class="tip"><b>Use it:</b> ${f.tip}</p></div></div>`;
-  }).join('') + `<p class="galnote">Every Miracle is a thrown beacon: it bounces and rolls before it sticks, and blasts hurt teammates as much as enemies.</p>`;
+  }).join('') + `<p class="galnote">Thrown Miracles land where the ring shows and stick there, flying over blocks and pillars. Their blasts hurt teammates as much as enemies. Only the Holy Shockwave is safe for friends.</p>`;
   r?.dispose();
 }
 $('helpTabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
@@ -365,7 +366,12 @@ function drawCombo() {
   $('miracles').classList.toggle('dialing', input.dialing);
   $('padarrows').textContent = combo.map((d) => ARROW[d]).join('');
 }
-input.onDialChange = () => { combo = []; drawCombo(); };
+let pendingKind = -1;   // touch: dialed and waiting for the aiming drag
+input.onDialChange = () => { combo = []; pendingKind = -1; drawCombo(); };
+input.onThrow = () => {
+  if (room && pendingKind >= 0) { const t = throwTarget(); room.send('miracle', [pendingKind, t.x, t.z]); }
+  input.setDial(false);
+};
 input.onDir = (d) => {
   if (!room) return;
   combo.push(d);
@@ -383,6 +389,14 @@ input.onDir = (d) => {
     const me = room.state.players.get(myId);
     const cd = me ? me['cd' + full.kind] - render.clock : 0;
     if (cd > 0) { toast(`${full.name} recharging (${Math.ceil(cd)}s)`); sfx.deny(); }
+    else if (full.kind === MiracleKind.Shock) room.send('miracle', [full.kind, render.myPos.x, render.myPos.z]);
+    else if (IS_TOUCH && !input.hasMouseAim) {
+      // no cursor to aim with: the pad now places the miracle, and lifting the finger throws it
+      combo = []; drawCombo();
+      pendingKind = full.kind; $('aimName').textContent = full.name;
+      input.startAim();
+      return;
+    }
     else {
       const t = miracleTarget();
       room.send('miracle', [full.kind, t.x, t.z]);
@@ -399,9 +413,22 @@ input.onFirstGesture = () => initAudio();
 
 const aimPt = new THREE.Vector3();
 let aimX = 0, aimZ = 1;
+/** Where a miracle thrown at the cursor lands: the server clamps the range the same way. */
 function miracleTarget() {
-  if (input.hasMouseAim && render.screenToGround(input.mouseX, input.mouseY, aimPt)) return { x: aimPt.x, z: aimPt.z };
+  if (input.hasMouseAim && render.screenToGround(input.mouseX, input.mouseY, aimPt)) {
+    const dx = aimPt.x - render.myPos.x, dz = aimPt.z - render.myPos.z, d = Math.hypot(dx, dz);
+    if (d < 0.01) return { x: render.myPos.x + aimX * THROW.min, z: render.myPos.z + aimZ * THROW.min };
+    const k = Math.min(THROW.max, Math.max(THROW.min, d)) / d;
+    return { x: render.myPos.x + dx * k, z: render.myPos.z + dz * k };
+  }
   return { x: render.myPos.x + aimX * 10, z: render.myPos.z + aimZ * 10 };
+}
+/** Touch aiming: the drag's direction and length place the miracle. Without a drag it goes 8 m the way you face. */
+function throwTarget() {
+  const l = Math.hypot(input.throwX, input.throwZ);
+  if (l < AIM_DEAD) return { x: render.myPos.x + aimX * 8, z: render.myPos.z + aimZ * 8 };
+  const d = THROW.min + (THROW.max - THROW.min) * Math.min(1, l);
+  return { x: render.myPos.x + (input.throwX / l) * d, z: render.myPos.z + (input.throwZ / l) * d };
 }
 
 let teamKey = '';
@@ -433,7 +460,16 @@ function drawHud(st: any) {
     $('hptext').textContent = String(me.hp);
   }
   const reloading = me.reloadUntil > now;
-  if (me.ammo !== lastAmmo) { lastAmmo = me.ammo; $('ammoN').textContent = String(me.ammo); $('ammo').classList.toggle('empty', me.ammo === 0); }
+  // a picked-up weapon shows its seconds left where the magazine count normally is
+  const wLeft = me.weapon ? Math.max(0, Math.ceil(me.weaponUntil - now)) : -1;
+  const ammoKey = me.weapon ? 1000 + me.weapon * 100 + wLeft : me.ammo;
+  if (ammoKey !== lastAmmo) {
+    lastAmmo = ammoKey;
+    $('ammoN').textContent = me.weapon ? wLeft + 's' : String(me.ammo);
+    $('ammoOf').textContent = me.weapon ? ' ' + WEAPONS[me.weapon].name : '/' + PLAYER.mag;
+    $('ammo').classList.toggle('empty', !me.weapon && me.ammo === 0);
+    $('ammo').classList.toggle('special', !!me.weapon); $('ammo').classList.toggle('mg', me.weapon === WeaponKind.MachineGun);
+  }
   ($('reloadbar').firstElementChild as HTMLElement).style.width = reloading ? Math.min(100, (1 - (me.reloadUntil - now) / PLAYER.reload) * 100) + '%' : '0%';
   if (me.flasks !== lastFlask) {
     lastFlask = me.flasks; $('flaskN').textContent = String(me.flasks);
@@ -482,7 +518,7 @@ function drawHud(st: any) {
   if (!me.alive) {
     let anyAlive = false;
     st.players.forEach((p: any) => { if (p.alive) anyAlive = true; });
-    $('deadsub').textContent = anyAlive ? 'A teammate can ring the Resurrection Bell  ▲▼▶◀▲' : st.mercies >= 0 ? 'Divine Mercy inbound…' : '';
+    $('deadsub').textContent = anyAlive ? `A teammate can ring the Resurrection Bell  ${MIRACLES[MiracleKind.Bell].combo.map((d) => ARROW[d]).join('')}` : st.mercies >= 0 ? 'Divine Mercy inbound…' : '';
   }
 
   // off-screen objective markers
@@ -525,7 +561,8 @@ function onFx(m: [string, number, number, number, number | string]) {
   const nameOf = (id: any) => st?.players.get(id)?.name ?? 'Someone';
   switch (type) {
     case 'boom': sfx.boom(v, a >= 7); if (b === MiracleKind.Bell) sfx.bell(v); break;
-    case 'hit': if (a === 2) sfx.shield(v * 0.6); else sfx.hit(v * 0.5); break;
+    case 'hit': if (a === 2) sfx.shield(v * 0.6); else if (a !== 4) sfx.hit(v * 0.5); break;
+    case 'pickup': sfx.chime(b === myId ? 1 : v * 0.5); if (b === myId) { sfx.reload(1); toast(`${WEAPONS[a].name}! ${PICKUP.duration} seconds`, 'gold'); } break;
     case 'edie': a === 2 ? sfx.crumble(v) : sfx.pop(v); if (a === 0) sfx.squeal(v * 0.8); if (a === 2) toast(`${ENEMY_NAMES[2]} toppled!`); break;
     case 'efall': sfx.fall(v * 0.6); break;
     case 'pdie': sfx.die(v); toast(b === myId ? 'You were de-ascended' : `${nameOf(b)} was de-ascended`, 'red'); break;
@@ -628,14 +665,23 @@ function frame(tNow: number) {
     st.shots.forEach((s: any, id: string) => {
       if (knownShots.has(id)) return;
       knownShots.add(id);
-      if (tNow - lastShotSfx > 45) { lastShotSfx = tNow; const v = vol(s.x, s.z) * (s.owner === myId ? 1 : 0.6); if (s.kind === 0) sfx.shot(v); else { sfx.orb(v); sfx.hiss(v); } }
+      if (tNow - lastShotSfx > 45) { lastShotSfx = tNow; const v = vol(s.x, s.z) * (s.owner === myId ? 1 : 0.6); if (s.kind === 0) sfx.shot(v); else if (s.kind === 2) sfx.hiss(v * 0.7); else { sfx.orb(v); sfx.hiss(v); } }
     });
     if (knownShots.size > 400) knownShots.clear();
     if (input.dialing && !st.players.get(myId)?.alive) input.setDial(false);
+    // the ring that shows where a miracle will land: while placing it on touch, and under the cursor while dialing
+    if (input.aiming && pendingKind >= 0) { const t = throwTarget(); render.aimMarker(t.x, t.z, MIRACLES[pendingKind].radius, MIRACLES[pendingKind].color); }
+    else if (input.dialing && input.hasMouseAim) {
+      const cs = combo.join(''), ms = cs ? MIRACLES.filter((m) => m.combo.join('').startsWith(cs)) : [];
+      const t = miracleTarget();
+      if (ms.length === 1 && ms[0].kind === MiracleKind.Shock) render.aimMarker(render.myPos.x, render.myPos.z, ms[0].radius, ms[0].color);
+      else render.aimMarker(t.x, t.z, ms.length === 1 ? ms[0].radius : 1, ms.length === 1 ? ms[0].color : '#ffffff');
+    } else render.aimMarker();
     drawHud(st);
   }
   const music = screen === 'game' && st?.phase === 'playing' ? (st.tutorial ? (st.tstep === TUTORIAL_STEPS.length - 1 ? 1 : 0) : st.stage === 1 ? 2 : 1) : 0;
   if (music !== lastMusic) { lastMusic = music; setMusicLevel(music); }
+  if (screen !== 'game' || st?.phase !== 'playing') render.aimMarker();
   render.sync(st ?? EMPTY, myId, dt, localRot);
   show('rotate', IS_TOUCH && innerHeight > innerWidth && (screen === 'game' || screen === 'lobby'));
 }

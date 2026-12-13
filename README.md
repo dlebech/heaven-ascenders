@@ -22,11 +22,11 @@ Vite listens on all interfaces and proxies everything, so phones only need the o
 - **Same Wi-Fi:** open `http://<your-computer-LAN-IP>:5173` (Vite prints it as "Network").
 - **Tunnel:** `npx cloudflared tunnel --url http://localhost:5173` (or ngrok) and share the HTTPS link.
 
-Hold the phone in landscape. "Add to Home Screen" gives you full-screen.
+Hold the phone in landscape. The full-screen button works on Android and iPad. iPhones have no full screen for web pages: "Add to Home Screen" and starting the game from that icon is the way to get it.
 
 ## Training Grounds
 
-**Training Grounds** on the title screen starts a private solo session; in a lobby the host's **Training** button takes the whole squad. It walks through ten steps (move, dive, shoot, flask, each Miracle, a beacon) and ends in free practice with small waves. Nobody can die there, falling off beams you back, Miracle cooldowns are 2 seconds and flasks do not run out. "Skip step" moves on; "End training" returns to the lobby (or the title screen for solo).
+**Training Grounds** on the title screen starts a private solo session; in a lobby the host's **Training** button takes the whole squad. It walks through eleven steps (move, dive, shoot, flask, each Miracle, a beacon) and ends in free practice with small waves. Nobody can die there, falling off beams you back, Miracle cooldowns are 2 seconds and flasks do not run out. "Skip step" moves on; "End training" returns to the lobby (or the title screen for solo).
 
 ## Controls
 
@@ -37,16 +37,26 @@ Hold the phone in landscape. "Add to Home Screen" gives you full-screen.
 | Dive | Space | Dive button |
 | Reload | R | Automatic when the magazine is empty |
 | Ambrosia Flask (full heal, 1.2 s drink) | Q | Flask button |
-| Miracles | Hold Shift, tap the combo on arrows/WASD; thrown at the cursor | Tap Miracle, then tap the arrow pad or swipe (one direction per stroke); thrown where you aim |
+| Miracles | Hold Shift, tap the combo on arrows/WASD; thrown at the cursor, where a ring shows the landing spot | Tap Miracle, then tap the arrow pad or swipe (one direction per stroke). Then drag on the right side to move the landing ring and let go to throw; a plain tap throws 8 m the way you face |
 
 | Miracle | Combo | Effect |
 |---|---|---|
 | Wrath Bomb | ◀ ▶ ◀ | Quick blast with knockback |
 | Smite Beam | ▲ ▶ ▼ ▼ | 2 s telegraph, then an orbital laser and a huge shockwave |
 | Sanctuary Dome | ▼ ◀ ▲ ▶ | Bubble that eats enemy orbs and repels swarmers |
-| Resurrection Bell | ▲ ▼ ▶ ◀ ▲ | Drops a bell that revives fallen teammates and crushes whatever is under it |
+| Resurrection Bell | ▶ ▶ ▶ | Drops a bell that revives fallen teammates and crushes whatever is under it |
+| Holy Shockwave | ▼ ▼ | Not thrown: goes off around you, flings nearby enemies away for light damage, and leaves you and your teammates alone. 10 s cooldown |
 
-A wrong combo input is ignored, so you keep what you have dialed. Each Ascender carries two flasks; every activated beacon refills one, and getting knocked about mid-drink spills it. Bullets do 25% damage to teammates but keep their knockback; explosions hurt everyone fully.
+Thrown Miracles fly over blocks and pillars and stick where they land. Throw range is 2.5 to 18 m.
+
+A third of the marble blocks hold a weapon. Break the block (shooting it works) and walk over the drop within 25 seconds to swap your rifle for 10 seconds, with no reloading:
+
+| Weapon | What it does |
+|---|---|
+| Machine gun | About twice the rifle's rate of fire, a little less accurate |
+| Flamethrower | Short range. Each puff burns every enemy it passes through, and teammates too (35% damage) |
+
+A wrong combo input is ignored, so you keep what you have dialed. Each Ascender carries two flasks; every activated beacon refills one, and getting knocked about mid-drink spills it. Bullets do 25% damage to teammates but keep their knockback; explosions hurt everyone fully, apart from the Holy Shockwave.
 
 The host picks **Length** (Short 2 / Standard 3 / Long 4 beacons) and **Difficulty** (Standard is the baseline; Wrathful has 1.4× enemies and one fewer Mercy; Mild has half the enemies doing 60% damage, later golems and weavers, slower waves, three flasks, two extra Mercies, and beacons that keep charging at half speed while contested) in the lobby. Fewer than four players is fine: enemy budgets also scale by squad size (45% solo, 65% duo, 85% trio), and the squad gets Divine Mercies (free full-squad revives; three when solo, two otherwise, before the difficulty adjustment). The `?` button on every screen shows the controls.
 

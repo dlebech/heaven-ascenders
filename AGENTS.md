@@ -19,8 +19,9 @@ There is no unit test suite. Checks are scripts in `tools/test/` that drive a ru
 
 1. `npx tsc --noEmit` after every batch of edits.
 2. Run the script that covers what changed:
-   - `tutorial.mjs`: Training Grounds, all ten steps, phone viewport.
-   - `round2.mjs`: touch dialing, autofire, pickers, the menu.
+   - `tutorial.mjs`: Training Grounds, all eleven steps, phone viewport.
+   - `round2.mjs`: touch dialing and drag-to-aim, autofire, pickers, the menu.
+   - `weapons.mjs`: Holy Shockwave, weapon drops from blocks, machine gun and flamethrower.
    - `reconnect.mjs`: connection drop and return, in lobby and in a mission.
    - `quit.mjs`: leaving from the menu with two players.
    - `play.mjs`: bots play a full mission. `N=4 DIFF=2 LEN=0 SECS=150` and so on.

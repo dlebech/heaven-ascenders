@@ -34,7 +34,7 @@ function build(kind: MiracleKind, ctx: CanvasRenderingContext2D): Mini {
   const from = new THREE.Vector3(-3.0, 1.2, 0);
 
   // effect meshes
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), fxMat(kind === MiracleKind.Bell ? def.color : '#ff3b3b')); ring.rotation.x = -Math.PI / 2; ring.position.set(target.x, 0.03, target.z); scene.add(ring);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), fxMat(kind === MiracleKind.Bell || kind === MiracleKind.Shock ? def.color : '#ff3b3b')); ring.rotation.x = -Math.PI / 2; ring.position.set(target.x, 0.03, target.z); scene.add(ring);
   const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 40), fxMat(kind === MiracleKind.Bell ? def.color : '#ff3b3b')); disc.rotation.x = -Math.PI / 2; disc.position.set(target.x, 0.02, target.z); scene.add(disc);
   const blast = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fxMat(def.color)); blast.position.copy(target); scene.add(blast);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 14, 24, 1, true), fxMat('#fff3a8')); beam.position.set(target.x, 7, target.z); scene.add(beam);
@@ -69,7 +69,24 @@ function build(kind: MiracleKind, ctx: CanvasRenderingContext2D): Mini {
     beacon.position.lerpVectors(from, target, u); beacon.position.y += Math.sin(u * Math.PI) * 2.2;
     beacon.rotation.set(t * 9 * (1 - u), 0, t * 6 * (1 - u));
 
-    if (kind === MiracleKind.Wrath) {
+    if (kind === MiracleKind.Shock) {
+      // no throw: the cherubs close in from all sides and the blast around the Ascender flings them out again
+      const boom = 1.7, cx = 0.4;
+      beacon.visible = false;
+      hero.position.set(cx, t >= boom ? Math.sin(clamp01((t - boom) / 0.3) * Math.PI) * 0.2 : 0, 0);
+      cherubs.forEach((c, i) => {
+        const a = (i / cherubs.length) * Math.PI * 2 + 0.6, dt = t - boom;
+        const d = dt < 0 ? Math.max(0.95, 3.4 - 1.6 * t) : 0.95 + 6.5 * dt;
+        c.m.position.set(cx + Math.cos(a) * d, dt < 0 ? 0.05 + Math.abs(Math.sin(t * 7 + i * 1.7)) * 0.18 : Math.max(0, 5 * dt - 7 * dt * dt) + 0.05, Math.sin(a) * d);
+        c.m.rotation.set(dt > 0 ? dt * (5 + i) : 0, Math.PI / 2 - a + Math.PI, dt > 0 ? dt * 4 : 0);
+        c.m.scale.setScalar(dt < 0 ? 1 : Math.max(0.001, 1 - ease((dt - 0.5) / 0.5)));
+      });
+      if (t >= boom) {
+        const k = (t - boom) / 0.5;
+        blast.position.set(cx, 0.6, 0); blast.scale.setScalar(0.4 + ease(k) * 2.6); mat(blast).opacity = 0.6 * (1 - clamp01(k));
+        ring.position.set(cx, 0.03, 0); ring.scale.setScalar(0.5 + ease(k) * 3.2); mat(ring).opacity = 0.9 * (1 - clamp01(k));
+      }
+    } else if (kind === MiracleKind.Wrath) {
       const boom = 1.6;
       if (t >= boom) {
         beacon.visible = false;

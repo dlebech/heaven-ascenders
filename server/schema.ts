@@ -13,11 +13,13 @@ export const Player = schema({
   reloadUntil: t.float32(),
   diveUntil: t.float32(),
   invulnUntil: t.float32(),
-  cd0: t.float32(), cd1: t.float32(), cd2: t.float32(), cd3: t.float32(),
+  cd0: t.float32(), cd1: t.float32(), cd2: t.float32(), cd3: t.float32(), cd4: t.float32(),
   kills: t.uint16(), ff: t.uint16(), deaths: t.uint16(), falls: t.uint16(), revives: t.uint16(),
   extracted: t.boolean(),
   flasks: t.uint8(),
   drinkUntil: t.float32(),
+  weapon: t.uint8(),            // WeaponKind
+  weaponUntil: t.float32(),
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
 
@@ -56,6 +58,13 @@ export const Miracle = schema({
 }, 'Miracle');
 export type Miracle = SchemaType<typeof Miracle>;
 
+export const Pickup = schema({
+  kind: t.uint8(),              // WeaponKind
+  x: t.float32(), z: t.float32(),
+  until: t.float32(),
+}, 'Pickup');
+export type Pickup = SchemaType<typeof Pickup>;
+
 export const Objective = schema({
   x: t.float32(), z: t.float32(),
   progress: t.float32(),
@@ -84,5 +93,6 @@ export const GameState = schema({
   shots: t.map(Shot),
   miracles: t.map(Miracle),
   objectives: t.map(Objective),
+  pickups: t.map(Pickup),
 }, 'GameState');
 export type GameState = SchemaType<typeof GameState>;

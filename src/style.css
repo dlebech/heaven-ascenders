@@ -282,3 +282,12 @@ body.training #toasts { top: 52%; }
 .btn.danger { color: #b3261e; border-color: #e6b0ac; margin-left: auto; margin-right: 8px; white-space: nowrap; }
 .btn.danger.armed { background: #b3261e; color: #fff; border-color: #b3261e; }
 #help .lobbyhead { gap: 8px; flex-wrap: wrap; }
+
+/* a miracle is dialed: the pad becomes an aiming surface */
+#swipepad .aimhint { display: none; color: #fff; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; text-shadow: 0 1px 4px rgba(20,50,100,0.9); pointer-events: none; text-align: center; margin-right: 18px; }
+#swipepad .aimhint b { display: block; font-size: 17px; letter-spacing: 0.04em; text-transform: none; color: var(--gold2); margin-bottom: 4px; }
+#swipepad.aiming .dpad, #swipepad.aiming .padhint { display: none; }
+#swipepad.aiming .aimhint { display: block; }
+/* a picked-up weapon: the ammo box counts its seconds down */
+#ammo.special { background: linear-gradient(#ffb45a, #e8641e); }
+#ammo.special.mg { background: linear-gradient(#7fd4ff, #2a7de0); }

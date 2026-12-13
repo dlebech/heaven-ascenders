@@ -1,6 +1,8 @@
 import type { Dir } from '../shared/constants.ts';
 
 export const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+/** Aiming drags shorter than this (share of the full drag) count as a tap: throw at the marker as it stands. */
+export const AIM_DEAD = 0.12;
 
 const KEY_DIR: Record<string, Dir> = {
   KeyW: 'U', KeyS: 'D', KeyA: 'L', KeyD: 'R', ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R',
@@ -17,6 +19,10 @@ export class Input {
   mouseX = innerWidth / 2; mouseY = innerHeight / 2;
   hasMouseAim = !IS_TOUCH;
   dialing = false;           // miracle combo mode
+  aiming = false;            // touch: a miracle is dialed; drag on the pad to place it, let go to throw
+  throwX = 0; throwZ = 0;    // drag while aiming (length 0..1 = how far to throw)
+  onThrow = () => {};
+  private aimPtr = -1; private aimOx = 0; private aimOy = 0;
   onDive = () => {};
   onReload = () => {};
   onFlask = () => {};
@@ -50,7 +56,9 @@ export class Input {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.setDial(false);
     });
     addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; this.setDial(false); });
-    addEventListener('mousemove', (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; this.hasMouseAim = true; });
+    // pointermove with a mouse only: a tap on a touch screen also fires a compatibility mousemove,
+    // which used to switch a phone over to "mouse aim" at the spot that was tapped
+    addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; this.mouseX = e.clientX; this.mouseY = e.clientY; this.hasMouseAim = true; });
     const canvas = $('c');
     canvas.addEventListener('mousedown', (e) => { if (e.button === 0) this.mouseDown = true; this.onFirstGesture(); });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; });
@@ -94,11 +102,25 @@ export class Input {
     press('btnFlask', () => this.onFlask());
     press('btnMiracle', () => this.setDial(!this.dialing));
     const pad = $('swipepad');
-    pad.addEventListener('pointerdown', (e) => { this.swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, done: false }; pad.setPointerCapture(e.pointerId); });
+    pad.addEventListener('pointerdown', (e) => {
+      pad.setPointerCapture(e.pointerId);
+      if (this.aiming) { if (this.aimPtr === -1) { this.aimPtr = e.pointerId; this.aimOx = e.clientX; this.aimOy = e.clientY; } return; }
+      this.swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, done: false };
+    });
     for (const b of pad.querySelectorAll<HTMLElement>('.dp')) {
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.onDir(b.dataset.d as Dir); });
     }
     pad.addEventListener('pointermove', (e) => {
+      if (this.aiming) {
+        if (e.pointerId !== this.aimPtr) return;
+        const max = 110;
+        let dx = (e.clientX - this.aimOx) / max, dy = (e.clientY - this.aimOy) / max;
+        const d = Math.hypot(dx, dy);
+        if (d > 1) { dx /= d; dy /= d; }
+        this.throwX = dx; this.throwZ = dy;
+        if (d > AIM_DEAD) { this.aimX = dx / Math.min(1, d); this.aimZ = dy / Math.min(1, d); }
+        return;
+      }
       const s = this.swipe;
       if (!s || s.id !== e.pointerId) return;
       const dx = e.clientX - s.x, dy = e.clientY - s.y;
@@ -107,7 +129,11 @@ export class Input {
       s.done = true;
       this.onDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U'));
     });
-    const sEnd = (e: PointerEvent) => { if (this.swipe?.id === e.pointerId) this.swipe = null; };
+    const sEnd = (e: PointerEvent) => {
+      if (this.swipe?.id === e.pointerId) this.swipe = null;
+      // only a finger that went down after the combo was finished can throw
+      if (this.aiming && e.pointerId === this.aimPtr) { this.aimPtr = -1; if (e.type === 'pointerup') this.onThrow(); }
+    };
     pad.addEventListener('pointerup', sEnd); pad.addEventListener('pointercancel', sEnd);
 
     // viewport lock: no pinch zoom, no double-tap zoom, no rubber-banding
@@ -123,10 +149,18 @@ export class Input {
     return { id: -1, ox: 0, oy: 0, x: 0, y: 0, el, knob: el.querySelector('i') as HTMLElement, zone };
   }
 
+  /** The combo is complete: the pad turns into an aiming surface until the finger lifts or the dial is cancelled. */
+  startAim() {
+    this.aiming = true; this.aimPtr = -1; this.throwX = this.throwZ = 0; this.swipe = null;
+    document.getElementById('swipepad')!.classList.add('aiming');
+  }
+
   setDial(on: boolean) {
     if (!this.enabled) on = false;
     if (this.dialing === on) return;
     this.dialing = on;
+    this.aiming = false; this.aimPtr = -1;
+    document.getElementById('swipepad')!.classList.remove('aiming');
     document.getElementById('swipepad')!.classList.toggle('hidden', !on || !IS_TOUCH);
     const mb = document.getElementById('btnMiracle')!;
     mb.classList.toggle('on', on); mb.textContent = on ? 'Cancel' : 'Miracle';

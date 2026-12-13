@@ -3,8 +3,9 @@ import {
   PLATFORMS, PLATFORM_THICKNESS, KILL_Y, onPlatform, BEACON_SITES, BEACON_RADIUS, EXTRACT_RADIUS, EXTRACT_SECONDS,
   PLAYER, ENEMY, EnemyType, EState, PropKind, PILLAR, BLOCK, ShotKind, MiracleKind, MState, MIRACLES,
   DIFFICULTY, LENGTHS, DIFFICULTIES, FLASK, TICK_RATE, TUTORIAL_STEPS,
+  WeaponKind, WEAPONS, PICKUP, FLAME_FF, THROW, SHOCK,
 } from '../shared/constants.ts';
-import { Player, Enemy, Prop, Shot, Miracle, Objective, type GameState } from './schema.ts';
+import { Player, Enemy, Prop, Shot, Miracle, Objective, Pickup, type GameState } from './schema.ts';
 
 const G_GROUND = 1, G_CHAR = 2, G_PROP = 4, G_BEACON = 8;
 const GRAVITY = 26;
@@ -23,9 +24,10 @@ interface ERun {
   dirX: number; dirZ: number; shieldHp: number; shieldUntil: number;
   lastHitBy: string; lastHitAt: number; strafe: number; hitSet: Set<number>;
 }
-interface PropRun { id: string; s: Prop; body: CANNON.Body; kind: PropKind; hp: number }
-interface ShotRun { id: string; s: Shot; x: number; z: number; vx: number; vz: number; life: number; owner: string; kind: ShotKind; dmg: number }
-interface MRun { id: string; s: Miracle; kind: MiracleKind; owner: string; body: CANNON.Body | null; state: MState; until: number }
+interface PropRun { id: string; s: Prop; body: CANNON.Body; kind: PropKind; hp: number; loot: WeaponKind }
+interface ShotRun { id: string; s: Shot; x: number; z: number; vx: number; vz: number; life: number; owner: string; kind: ShotKind; dmg: number; burned?: Set<string> }
+interface PickupRun { id: string; s: Pickup; until: number }
+interface MRun { id: string; s: Miracle; kind: MiracleKind; owner: string; body: CANNON.Body | null; state: MState; until: number; tx: number; tz: number }
 
 export type FxFn = (type: string, x: number, z: number, a?: number, b?: number | string) => void;
 
@@ -36,6 +38,7 @@ export class Game {
   props = new Map<string, PropRun>();
   shots = new Map<string, ShotRun>();
   miracles = new Map<string, MRun>();
+  pickups = new Map<string, PickupRun>();
   time = 0;
   running = false;
   private seq = 0;
@@ -87,9 +90,9 @@ export class Game {
   /** Clears everything and returns to an empty arena. */
   reset() {
     this.running = false;
-    this.players.clear(); this.enemies.clear(); this.props.clear(); this.shots.clear(); this.miracles.clear(); this.pendingHits = [];
+    this.players.clear(); this.enemies.clear(); this.props.clear(); this.shots.clear(); this.miracles.clear(); this.pickups.clear(); this.pendingHits = [];
     const st = this.state;
-    st.enemies.clear(); st.props.clear(); st.shots.clear(); st.miracles.clear(); st.objectives.clear();
+    st.enemies.clear(); st.props.clear(); st.shots.clear(); st.miracles.clear(); st.objectives.clear(); st.pickups.clear();
     this.buildWorld();
     this.tutorial = false; st.tutorial = false; st.tstep = 0; st.markR = 0; this.tutorialNextAt = 0;
     this.time = 0; st.t = 0; st.wave = 0; st.stage = 0; st.extract = 0; st.result = '';
@@ -120,6 +123,10 @@ export class Game {
     }
     // stacked blocks for extra chaos
     this.addProp(PropKind.Block, 17, 17, 2.4); this.addProp(PropKind.Block, -17, -17, 2.4);
+    // a share of the blocks hold a weapon, machine guns and flamethrowers in turn
+    const blocks = [...this.props.values()].filter((pr) => pr.kind === PropKind.Block).sort(() => Math.random() - 0.5);
+    const first = Math.random() < 0.5 ? 0 : 1;
+    blocks.slice(0, Math.round(blocks.length * PICKUP.chance)).forEach((pr, k) => { pr.loot = (k + first) % 2 ? WeaponKind.Flamethrower : WeaponKind.MachineGun; });
 
     // objectives
     const sites = tutorial ? [] : [...BEACON_SITES].sort(() => Math.random() - 0.5).slice(0, len.beacons);
@@ -132,7 +139,7 @@ export class Game {
     st.players.forEach((s, id) => {
       const a = (i++ / n) * Math.PI * 2;
       s.kills = 0; s.ff = 0; s.deaths = 0; s.falls = 0; s.revives = 0; s.extracted = false;
-      s.cd0 = s.cd1 = s.cd2 = s.cd3 = 0; s.flasks = tutorial ? FLASK.start : diff.flasks; s.drinkUntil = 0;
+      s.cd0 = s.cd1 = s.cd2 = s.cd3 = s.cd4 = 0; s.flasks = tutorial ? FLASK.start : diff.flasks; s.drinkUntil = 0;
       this.addPlayer(id, s, Math.sin(a) * 3, Math.cos(a) * 3);
     });
     this.nextWaveAt = tutorial ? 1e9 : 5;
@@ -163,6 +170,7 @@ export class Game {
     this.players.set(id, p);
     s.hp = PLAYER.hp; s.alive = true; s.ammo = PLAYER.mag; s.reloadUntil = 0; s.diveUntil = 0;
     s.invulnUntil = this.time + 2; s.x = x; s.y = 0; s.z = z; s.rot = 0;
+    s.weapon = WeaponKind.Rifle; s.weaponUntil = 0;
   }
 
   removePlayer(id: string) {
@@ -185,7 +193,7 @@ export class Game {
     if (y === undefined) body.sleep();
     const s = new Prop(); s.kind = kind; s.hp = kind === PropKind.Block ? BLOCK.hp : 0;
     const id = this.nid('r');
-    const pr: PropRun = { id, s, body, kind, hp: s.hp };
+    const pr: PropRun = { id, s, body, kind, hp: s.hp, loot: WeaponKind.Rifle };
     (body as any).ref = { k: 'r', o: pr };
     this.world.addBody(body);
     this.props.set(id, pr);
@@ -236,7 +244,7 @@ export class Game {
 
   reload(id: string) {
     const p = this.players.get(id);
-    if (!p || !p.s.alive || p.s.ammo >= PLAYER.mag || p.s.reloadUntil > this.time) return;
+    if (!p || !p.s.alive || p.s.ammo >= PLAYER.mag || p.s.reloadUntil > this.time || p.s.weapon !== WeaponKind.Rifle) return;
     p.s.reloadUntil = q(this.time + PLAYER.reload);
     this.fx('reload', p.body.position.x, p.body.position.z, 0, id);
   }
@@ -246,20 +254,22 @@ export class Game {
     const def = MIRACLES[kind];
     if (!p || !def || !p.s.alive || !this.running) return;
     if (!Number.isFinite(tx) || !Number.isFinite(tz)) return;
-    const cdKey = ('cd' + kind) as 'cd0' | 'cd1' | 'cd2' | 'cd3';
+    const cdKey = ('cd' + kind) as 'cd0' | 'cd1' | 'cd2' | 'cd3' | 'cd4';
     if (p.s[cdKey] > this.time) return;
     p.s[cdKey] = q(this.time + (this.tutorial ? 2 : def.cooldown));
+    if (kind === MiracleKind.Shock) { this.shockwave(p); return; }
     const px = p.body.position.x, pz = p.body.position.z;
     let dx = tx - px, dz = tz - pz;
     let d = Math.hypot(dx, dz);
     if (d < 0.01) { dx = p.ax; dz = p.az; d = 1; }
-    const dist = Math.min(18, Math.max(2.5, d));
+    const dist = Math.min(THROW.max, Math.max(THROW.min, d));
     dx = (dx / d) * dist; dz = (dz / d) * dist;
     const T = 0.5 + dist * 0.035;
     const y0 = 1.5;
+    // The beacon flies over blocks and pillars and sticks where it lands, so it ends up where it was aimed.
     const body = new CANNON.Body({
-      mass: 1, material: this.matBeacon, collisionFilterGroup: G_BEACON, collisionFilterMask: G_GROUND | G_PROP,
-      linearDamping: 0.25, angularDamping: 0.4, allowSleep: false,
+      mass: 1, material: this.matBeacon, collisionFilterGroup: G_BEACON, collisionFilterMask: G_GROUND,
+      linearDamping: 0, angularDamping: 0.4, allowSleep: false,
     });
     body.addShape(new CANNON.Sphere(0.28));
     body.position.set(px + (dx / dist) * 0.7, y0, pz + (dz / dist) * 0.7);
@@ -269,11 +279,30 @@ export class Game {
     const s = new Miracle(); s.kind = kind; s.state = MState.Fly; s.radius = def.radius;
     s.x = q(body.position.x); s.y = q(body.position.y); s.z = q(body.position.z);
     const mid = this.nid('m');
-    const until = this.time + T + 0.75;
+    const until = this.time + T;
     s.until = q(until);
-    this.miracles.set(mid, { id: mid, s, kind, owner: id, body, state: MState.Fly, until });
+    this.miracles.set(mid, { id: mid, s, kind, owner: id, body, state: MState.Fly, until, tx: px + dx, tz: pz + dz });
     this.state.miracles.set(mid, s);
     this.fx('throw', px, pz, kind, id);
+  }
+
+  /** Holy Shockwave: goes off around the caster and flings enemies away. Players are neither hurt nor moved. */
+  private shockwave(p: PRun) {
+    const def = MIRACLES[MiracleKind.Shock];
+    const x = p.body.position.x, y = p.body.position.y, z = p.body.position.z;
+    this.fx('boom', x, z, def.radius, MiracleKind.Shock);
+    for (const e of [...this.enemies.values()]) {
+      const b = e.body, mass = ENEMY[e.type].mass;
+      const dx = b.position.x - x, dz = b.position.z - z, d = Math.hypot(dx, dz);
+      if (d > def.radius + ENEMY[e.type].radius || Math.abs(b.position.y - y) > 4) continue;
+      if (e.type !== EnemyType.Golem) {
+        const nx = d > 0.05 ? dx / d : p.ax, nz = d > 0.05 ? dz / d : p.az;
+        const push = SHOCK.push * Math.min(1, Math.max(0.45, 1.6 / mass));
+        b.velocity.set(nx * push, 5.5, nz * push);
+        (e as any).knock = 0.9;
+      }
+      this.damageEnemy(e, SHOCK.damage, p.id);
+    }
   }
 
   // ---------------------------------------------------------------- damage
@@ -296,7 +325,7 @@ export class Game {
 
   private killPlayer(p: PRun, fell: boolean, cause = '') {
     if (!p.s.alive) return;
-    p.s.alive = false; p.s.hp = 0; p.s.deaths++; p.s.drinkUntil = 0;
+    p.s.alive = false; p.s.hp = 0; p.s.deaths++; p.s.drinkUntil = 0; p.s.weapon = WeaponKind.Rifle; p.s.weaponUntil = 0;
     if (fell) p.s.falls++;
     if (p.inWorld) { this.world.removeBody(p.body); p.inWorld = false; }
     this.fx(fell ? 'pfall' : 'pdie', p.body.position.x, p.body.position.z, 0, p.id);
@@ -341,10 +370,35 @@ export class Game {
 
   private breakProp(pr: PropRun) {
     if (!this.props.has(pr.id)) return;
-    this.fx('break', pr.body.position.x, pr.body.position.z, pr.kind);
+    const x = pr.body.position.x, z = pr.body.position.z;
+    this.fx('break', x, z, pr.kind);
     this.world.removeBody(pr.body);
     this.props.delete(pr.id);
     this.state.props.delete(pr.id);
+    if (pr.loot !== WeaponKind.Rifle && pr.body.position.y > -1 && onPlatform(x, z, 0.6)) {
+      const s = new Pickup(); s.kind = pr.loot; s.x = q(x); s.z = q(z);
+      const until = this.time + PICKUP.life; s.until = q(until);
+      const id = this.nid('k');
+      this.pickups.set(id, { id, s, until });
+      this.state.pickups.set(id, s);
+    }
+  }
+
+  /** Walking over a dropped weapon swaps it in for PICKUP.duration seconds. */
+  private stepPickups() {
+    for (const pk of [...this.pickups.values()]) {
+      let taker: PRun | null = null;
+      for (const p of this.players.values()) {
+        if (p.s.alive && p.body.position.y < 2.5 && Math.hypot(p.body.position.x - pk.s.x, p.body.position.z - pk.s.z) < PICKUP.radius) { taker = p; break; }
+      }
+      if (taker) {
+        const s = taker.s;
+        s.weapon = pk.s.kind; s.weaponUntil = q(this.time + PICKUP.duration);
+        s.reloadUntil = 0; s.ammo = PLAYER.mag; taker.fireCd = 0;
+        this.fx('pickup', pk.s.x, pk.s.z, pk.s.kind, taker.id);
+      }
+      if (taker || this.time >= pk.until) { this.pickups.delete(pk.id); this.state.pickups.delete(pk.id); }
+    }
   }
 
   /** Radial damage + physics shockwave. Hits everyone. Friendly fire is very much ON. */
@@ -518,6 +572,7 @@ export class Game {
     this.stepEnemies(dt);
     this.stepShots(dt);
     this.stepMiracles(dt);
+    this.stepPickups();
 
     this.world.step(dt / 2);
     this.world.step(dt / 2);
@@ -589,20 +644,26 @@ export class Game {
       }
       // reload
       if (s.reloadUntil > 0 && t >= s.reloadUntil) { s.reloadUntil = 0; s.ammo = PLAYER.mag; }
-      // fire
+      // fire. A picked-up weapon needs no ammo: it runs out on a timer and the rifle comes back.
+      if (s.weapon !== WeaponKind.Rifle && t >= s.weaponUntil) { s.weapon = WeaponKind.Rifle; s.weaponUntil = 0; }
+      const special = s.weapon !== WeaponKind.Rifle;
+      const w = WEAPONS[s.weapon] ?? WEAPONS[0];
       p.fireCd -= dt;
-      if (p.fire && p.fireCd <= 0 && s.reloadUntil === 0 && t > s.diveUntil && s.drinkUntil === 0) {
-        if (s.ammo > 0) {
-          p.fireCd = PLAYER.fireInterval;
-          s.ammo--;
-          const spread = rand(-0.035, 0.035);
+      if (p.fire && p.fireCd <= 0 && (special || s.reloadUntil === 0) && t > s.diveUntil && s.drinkUntil === 0) {
+        if (special || s.ammo > 0) {
+          // fast weapons carry the remainder over, so their rate is not rounded up to whole ticks
+          p.fireCd = special ? Math.max(p.fireCd, -dt) + w.interval : w.interval;
+          if (!special) s.ammo--;
+          const flame = s.weapon === WeaponKind.Flamethrower;
+          const spread = rand(-w.spread, w.spread);
           const cs = Math.cos(spread), sn = Math.sin(spread);
           const dx = p.ax * cs - p.az * sn, dz = p.ax * sn + p.az * cs;
-          this.addShot(ShotKind.Bullet, b.position.x + dx * 0.9, b.position.z + dz * 0.9, dx * PLAYER.bulletSpeed, dz * PLAYER.bulletSpeed, PLAYER.bulletLife, p.id, PLAYER.bulletDamage);
+          const sp = w.speed * (flame ? rand(0.85, 1.1) : 1);
+          this.addShot(flame ? ShotKind.Flame : ShotKind.Bullet, b.position.x + dx * 0.9, b.position.z + dz * 0.9, dx * sp, dz * sp, w.life, p.id, w.damage);
           // recoil: tiny, but it adds up on the edge of a cloud
-          b.velocity.x -= dx * 0.25; b.velocity.z -= dz * 0.25;
+          if (!flame) { b.velocity.x -= dx * 0.25; b.velocity.z -= dz * 0.25; }
         }
-        if (s.ammo <= 0) { s.reloadUntil = q(t + PLAYER.reload); this.fx('reload', b.position.x, b.position.z, 0, p.id); }
+        if (!special && s.ammo <= 0) { s.reloadUntil = q(t + PLAYER.reload); this.fx('reload', b.position.x, b.position.z, 0, p.id); }
       }
       // regen
       if (s.hp < PLAYER.hp && t - p.lastHurt > this.diff().regenDelay) {
@@ -786,6 +847,7 @@ export class Game {
     for (const sh of [...this.shots.values()]) {
       sh.life -= dt;
       if (sh.life <= 0) { this.removeShot(sh); continue; }
+      if (sh.kind === ShotKind.Flame) { this.stepFlame(sh, dt, from, to); continue; }
       const x0 = sh.x, z0 = sh.z;
       const sx = sh.vx * dt, sz = sh.vz * dt;
       const segLen = Math.hypot(sx, sz);
@@ -862,6 +924,40 @@ export class Game {
     }
   }
 
+  /** A flame puff burns everything it passes, once each, friend or foe. A block or pillar stops it. */
+  private stepFlame(sh: ShotRun, dt: number, from: CANNON.Vec3, to: CANNON.Vec3) {
+    const burned = (sh.burned ??= new Set<string>());
+    const x0 = sh.x, z0 = sh.z, sx = sh.vx * dt, sz = sh.vz * dt, len2 = sx * sx + sz * sz || 1;
+    const near = (cx: number, cz: number, r: number) => {
+      const u = Math.min(1, Math.max(0, ((cx - x0) * sx + (cz - z0) * sz) / len2));
+      return Math.hypot(cx - x0 - sx * u, cz - z0 - sz * u) < r;
+    };
+    from.set(x0, 0.9, z0); to.set(x0 + sx, 0.9, z0 + sz);
+    this.ray.reset();
+    if (this.world.raycastClosest(from, to, { collisionFilterMask: G_PROP, collisionFilterGroup: G_BEACON | G_CHAR, skipBackfaces: true }, this.ray) && this.ray.hasHit) {
+      const pr = (this.ray.body as any)?.ref?.o as PropRun | undefined;
+      this.fx('hit', x0, z0, 3);
+      if (pr?.kind === PropKind.Block) {
+        pr.hp -= sh.dmg; pr.s.hp = Math.max(0, Math.round(pr.hp));
+        if (pr.hp <= 0) this.breakProp(pr);
+      }
+      this.removeShot(sh);
+      return;
+    }
+    for (const e of [...this.enemies.values()]) {
+      if (burned.has(e.id) || e.body.position.y > 3.2 || !near(e.body.position.x, e.body.position.z, ENEMY[e.type].radius + 0.55)) continue;
+      burned.add(e.id);
+      this.fx('hit', e.body.position.x, e.body.position.z, e.shieldHp > 0 ? 2 : 4);
+      this.damageEnemy(e, sh.dmg, sh.owner, true);
+    }
+    for (const p of this.players.values()) {
+      if (!p.s.alive || p.id === sh.owner || burned.has(p.id) || p.body.position.y > 3 || !near(p.body.position.x, p.body.position.z, PLAYER.radius + 0.55)) continue;
+      burned.add(p.id);
+      this.damagePlayer(p, sh.dmg * FLAME_FF, sh.owner, 'ff');
+    }
+    sh.x = x0 + sx; sh.z = z0 + sz;
+  }
+
   private stepMiracles(dt: number) {
     const t = this.time;
     for (const m of [...this.miracles.values()]) {
@@ -870,9 +966,10 @@ export class Game {
         const b = m.body;
         m.s.x = q(b.position.x); m.s.y = q(b.position.y); m.s.z = q(b.position.z);
         if (b.position.y < -3) { this.endMiracle(m); this.fx('fizz', b.position.x, b.position.z); continue; }
-        if (t >= m.until) {
+        // It sticks exactly where it was aimed (the flight ends on a tick, a little past the spot). Over a gap it keeps falling and fizzles.
+        if (t >= m.until && onPlatform(m.tx, m.tz)) {
           this.world.removeBody(b); m.body = null;
-          m.s.y = 0;
+          m.s.x = q(m.tx); m.s.z = q(m.tz); m.s.y = 0;
           if (def.telegraph > 0) { m.state = MState.Telegraph; m.until = t + def.telegraph; }
           else { m.state = MState.Active; m.until = t + def.duration; }
           m.s.state = m.state; m.s.until = q(m.until);
@@ -981,7 +1078,7 @@ export class Game {
           const s = new Miracle(); s.kind = MiracleKind.Bell; s.state = MState.Telegraph; s.radius = MIRACLES[MiracleKind.Bell].radius;
           s.x = 0; s.y = 0; s.z = 0; s.until = q(this.massReviveAt);
           const id = this.nid('m');
-          this.miracles.set(id, { id, s, kind: MiracleKind.Bell, owner: '', body: null, state: MState.Telegraph, until: this.massReviveAt });
+          this.miracles.set(id, { id, s, kind: MiracleKind.Bell, owner: '', body: null, state: MState.Telegraph, until: this.massReviveAt, tx: 0, tz: 0 });
           st.miracles.set(id, s);
         } else {
           this.finish('lose');
@@ -1017,6 +1114,7 @@ export class Game {
       case 'shoot': this.dummies(EnemyType.Cherub, 3, 6, 2); break;
       case 'flask': for (const p of this.players.values()) { p.s.hp = 35; p.s.flasks = FLASK.max; p.lastHurt = this.time; } break;
       case 'wrath': this.dummies(EnemyType.Cherub, 6, 7, 2); break;
+      case 'shock': { const fp = this.players.values().next().value; this.dummies(EnemyType.Cherub, 6, fp ? fp.body.position.x : 0, fp ? fp.body.position.z : 0); break; }
       case 'smite': this.dummies(EnemyType.Golem, 1, -8, 2); break;
       case 'dome': this.dummies(EnemyType.Spitter, 2, 0, 10, false); break;
       case 'bell': this.dummies(EnemyType.Cherub, 5, 7, 2); break;
@@ -1043,6 +1141,7 @@ export class Game {
     if (step === 'dive' && type === 'dive') { if (++this.tcount >= 2) this.tutorialDone(); }
     else if (step === 'flask' && type === 'flask') this.tutorialDone();
     else if (step === 'wrath' && type === 'boom' && b === MiracleKind.Wrath) this.tutorialDone();
+    else if (step === 'shock' && type === 'boom' && b === MiracleKind.Shock) this.tutorialDone();
     else if (step === 'smite' && type === 'boom' && b === MiracleKind.Smite) this.tutorialDone();
     else if (step === 'dome' && type === 'arm' && a === MiracleKind.Dome) this.tutorialDone();
     else if (step === 'bell' && type === 'boom' && b === MiracleKind.Bell) this.tutorialDone();
@@ -1063,6 +1162,10 @@ export class Game {
     } else if (step === 'flask') {
       // keep them hurt enough to be allowed to drink
       for (const p of this.players.values()) if (p.s.hp > 60 && p.s.drinkUntil === 0) p.s.hp = 35;
+    } else if (step === 'shock') {
+      // shot them instead? More cherubs drop in until the shockwave has been tried
+      const fp = this.players.values().next().value;
+      if (this.enemies.size === 0 && fp) this.dummies(EnemyType.Cherub, 6, fp.body.position.x, fp.body.position.z);
     } else if (step === 'wrath' || step === 'smite') {
       if (this.enemies.size === 0 && this.miracles.size === 0) this.dummies(step === 'wrath' ? EnemyType.Cherub : EnemyType.Golem, step === 'wrath' ? 6 : 1, step === 'wrath' ? 7 : -8, 2);
     } else if (step === 'beacon') {
