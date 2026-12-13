@@ -23,6 +23,12 @@ const res = {};
   const box = await m.locator('#ascend').boundingBox();
   res.picker = { labels, stored: await m.evaluate(() => window.__game.room.state.mapPick), shownOn: await m.$eval('#mapSeg button:nth-child(3)', (b) => b.classList.contains('on')), ascendOnScreen: !!box && box.y + box.height <= 390 };
   await m.screenshot({ path: `${OUT}/lobby_phone.png` });
+  // the scene behind the lobby card shows the picked map with its props; Random moves through the maps
+  const shown = () => m.evaluate(() => { const r = window.__game.render; return [r.mapIdx, r.previewGroup.visible ? r.previewGroup.children.length : 0]; });
+  const [idx, n] = await shown();
+  await m.tap('#mapSeg button:nth-child(1)'); const seenIdx = new Set();
+  for (let i = 0; i < 12; i++) { await m.waitForTimeout(1000); seenIdx.add((await shown())[0]); }
+  res.preview = { showsPicked: idx === 1, hasProps: n > 20, randomCycles: seenIdx.size >= 2 };
   await m.context().close();
 }
 // ---- one mission per map
@@ -30,7 +36,8 @@ const names = [];
 for (let pick = 1; pick <= 3; pick++) {
   const p = await open({ viewport: { width: 1100, height: 650 } });
   await p.click('#create'); await p.waitForSelector('#lobby:not(.hidden)');
-  await p.click(`#mapSeg button:nth-child(${pick + 1})`); await p.waitForTimeout(200);
+  await p.click(`#mapSeg button:nth-child(${pick + 1})`); await p.waitForTimeout(600);
+  await p.screenshot({ path: `${OUT}/map${pick}_lobby.png` });
   await p.click('#ascend'); await p.waitForSelector('#hud:not(.hidden)');
   await p.waitForTimeout(1500); await p.screenshot({ path: `${OUT}/map${pick}_start.png` });
   await p.waitForTimeout(9500);   // the first wave drops at 5 s and needs a moment to land

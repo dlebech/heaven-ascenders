@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeModel, materialsOf } from './models.ts';
 import {
   MAPS, PLATFORM_THICKNESS, BEACON_RADIUS, EXTRACT_RADIUS, ENEMY, EnemyType, EState, PropKind, ShotKind,
-  MiracleKind, MState, MIRACLES, WEAPONS, WeaponKind,
+  MiracleKind, MState, MIRACLES, WEAPONS, WeaponKind, PILLAR, BLOCK,
 } from '../shared/constants.ts';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -70,7 +70,7 @@ export class Renderer3D {
   private miracles = new Map<string, MiracleView>();
   private objectives = new Map<string, ObjView>();
   private pickups = new Map<string, PickupView>();
-  private mapIdx = -1; private mapGroup = new THREE.Group(); private buildMap: (i: number) => void = () => {};
+  private mapIdx = -1; private mapGroup = new THREE.Group(); private previewIdx = -1; private previewGroup = new THREE.Group(); private buildMap: (i: number) => void = () => {};
   private aimRing: THREE.Group; private aimRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
   private effects: Effect[] = [];
   private clouds: THREE.InstancedMesh;
@@ -200,7 +200,7 @@ export class Renderer3D {
     const gold = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.35, metalness: 0.6 });
     const under = new THREE.MeshStandardMaterial({ color: 0xd9d4e6, roughness: 0.9, flatShading: true });
     // the slabs are rebuilt whenever the mission's map changes
-    this.scene.add(this.mapGroup);
+    this.scene.add(this.mapGroup, this.previewGroup);
     this.buildMap = (i) => {
       this.mapIdx = i;
       for (const o of [...this.mapGroup.children]) {
@@ -610,7 +610,18 @@ export class Renderer3D {
     });
     for (const [id, v] of this.props) if (!seen.has(id)) { this.scene.remove(v.g); this.props.delete(id); }
 
-    if ((state.map ?? 0) !== this.mapIdx) this.buildMap(state.map ?? 0);
+    // in the lobby the scene behind the card previews the host's map choice; Random shows each map in turn
+    const preview = state.phase === 'lobby' && state.mapPick !== undefined;
+    const wantMap = preview ? (state.mapPick > 0 ? state.mapPick - 1 : Math.floor(this.time / 5) % MAPS.length) : (state.map ?? 0);
+    if (wantMap !== this.mapIdx) this.buildMap(wantMap);
+    this.previewGroup.visible = preview;
+    if (preview && this.previewIdx !== wantMap) {
+      this.previewIdx = wantMap;
+      for (const o of [...this.previewGroup.children]) { this.previewGroup.remove(o); for (const m of materialsOf(o)) m.dispose(); }
+      const put = (name: 'pillar' | 'block', x: number, y: number, z: number) => { const g = makeModel(name); g.position.set(x, y, z); this.previewGroup.add(g); };
+      for (const [x, z] of MAPS[wantMap].pillars) put('pillar', x, PILLAR.half[1], z);
+      for (const [x, z, y] of MAPS[wantMap].blocks) put('block', x, y ?? BLOCK.half[1], z);
+    }
 
     // ---- dropped weapons: they spin and bob, and blink when about to vanish
     seen.clear();

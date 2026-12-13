@@ -58,7 +58,7 @@ Just under half of the marble blocks hold a weapon. Break the block (shooting it
 
 A wrong combo input is ignored, so you keep what you have dialed. Each Ascender carries two flasks; every activated beacon refills one, and anyone who is revived comes back with a full set. Bullets do 25% damage to teammates but keep their knockback; explosions hurt everyone fully, apart from the Holy Shockwave.
 
-There are three maps. The host picks one in the lobby, or leaves it on **Random**:
+There are three maps. The host picks one in the lobby, or leaves it on **Random**. The scene behind the lobby shows the picked map (Random shows each in turn):
 
 | Map | Layout |
 |---|---|
@@ -104,6 +104,6 @@ tools/    blender/ (model generators + preview renderer), test/ (headless smoke 
 ```
 
 - `npm run assets` rebuilds the models (`blender` must be on PATH); `blender -b -P tools/blender/preview.py` renders previews.
-- `npm run typecheck`, `npx tsx tools/test/smoke.ts` (protocol test against a running server), `node tools/test/play.mjs` (bot playtest in headless Chrome; `N=2 SECS=120 MOBILE=1`), `node tools/test/round2.mjs` (touch dialing, autofire, pickers, help), `node tools/test/maps.mjs` (lobby map picker, one short mission per map), `node tools/test/weapons.mjs` (weapon drops, Holy Shockwave), `npx tsx tools/test/flask.ts` (flask rules, no browser), `node tools/test/tutorial.mjs` (walks the whole training sequence), `node tools/test/reconnect.mjs` (connection drop and return), `node tools/test/audio-check.mjs`. `DIFF=0..2 LEN=0..2` pick difficulty and length for `play.mjs`.
+- `npm run typecheck`, `npx tsx tools/test/smoke.ts` (protocol test against a running server), `node tools/test/play.mjs` (bot playtest in headless Chrome; `N=2 SECS=120 MOBILE=1`), `node tools/test/round2.mjs` (touch dialing, autofire, pickers, help), `node tools/test/maps.mjs` (lobby map picker and its preview, one short mission per map), `node tools/test/weapons.mjs` (weapon drops, Holy Shockwave), `npx tsx tools/test/flask.ts` (flask rules, no browser), `node tools/test/tutorial.mjs` (walks the whole training sequence), `node tools/test/reconnect.mjs` (connection drop and return), `node tools/test/audio-check.mjs`. `DIFF=0..2 LEN=0..2` pick difficulty and length for `play.mjs`.
 
 A dropped connection keeps its seat for 3 minutes, in the lobby and in a mission, so switching apps to share the code is safe.
