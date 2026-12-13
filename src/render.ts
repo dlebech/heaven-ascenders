@@ -70,6 +70,8 @@ export class Renderer3D {
   private miracles = new Map<string, MiracleView>();
   private objectives = new Map<string, ObjView>();
   private pickups = new Map<string, PickupView>();
+  private hemi = new THREE.HemisphereLight(0xffffff, 0x9cc0ee, 1.05);
+  private cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x9cc4ea, emissiveIntensity: 0.32, flatShading: true });
   private mapIdx = -1; private mapGroup = new THREE.Group(); private previewIdx = -1; private previewGroup = new THREE.Group(); private buildMap: (i: number) => void = () => {};
   private aimRing: THREE.Group; private aimRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
   private effects: Effect[] = [];
@@ -106,14 +108,10 @@ export class Renderer3D {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.background = canvasTex(4, 256, (c) => {
-      const g = c.createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0, '#5fb4f0'); g.addColorStop(0.55, '#9bd4fa'); g.addColorStop(1, '#e6f6ff');
-      c.fillStyle = g; c.fillRect(0, 0, 4, 256);
-    });
+    // sky, haze and light colours come from the map's look, set in buildMap
     this.scene.fog = new THREE.Fog(0x8fcdf7, 60, 170);
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9cc0ee, 1.05));
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff4e0, 1.75);
     this.sun.position.set(18, 40, 14);
     this.sun.castShadow = true;
@@ -127,7 +125,7 @@ export class Renderer3D {
 
     // clouds
     const cg = new THREE.IcosahedronGeometry(1, 1);
-    const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x9cc4ea, emissiveIntensity: 0.32, flatShading: true });
+    const cm = this.cloudMat; cm.emissive.set(MAPS[this.mapIdx].look.cloud);
     const NC = IS_TOUCH ? 80 : 130;
     this.clouds = new THREE.InstancedMesh(cg, cm, NC);
     for (let i = 0; i < NC; i++) {
@@ -208,10 +206,19 @@ export class Renderer3D {
         const m = o as THREE.Mesh; m.geometry.dispose();
         for (const mt of Array.isArray(m.material) ? m.material : [m.material]) { if (mt !== gold && mt !== under) { (mt as THREE.MeshStandardMaterial).map?.dispose(); mt.dispose(); } }
       }
-      for (const p of (MAPS[i] ?? MAPS[0]).platforms) {
+      const map = MAPS[i] ?? MAPS[0], look = map.look;
+      (this.scene.background as THREE.Texture | null)?.dispose();
+      this.scene.background = canvasTex(4, 256, (c) => {
+        const g = c.createLinearGradient(0, 0, 0, 256);
+        g.addColorStop(0, look.sky[0]); g.addColorStop(0.55, look.sky[1]); g.addColorStop(1, look.sky[2]);
+        c.fillStyle = g; c.fillRect(0, 0, 4, 256);
+      });
+      (this.scene.fog as THREE.Fog).color.set(look.fog);
+      this.sun.color.set(look.sun); this.hemi.groundColor.set(look.ground); this.cloudMat.emissive.set(look.cloud);
+      for (const p of map.platforms) {
       const t = tile.clone(); t.repeat.set(p.w / 8, p.d / 8); t.needsUpdate = true;
-      const top = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.05 });
-      const side = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.7 });
+      const top = new THREE.MeshStandardMaterial({ map: t, color: look.marble, roughness: 0.55, metalness: 0.05 });
+      const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(0xf1ede4).multiply(new THREE.Color(look.marble)), roughness: 0.7 });
       const slab = new THREE.Mesh(new THREE.BoxGeometry(p.w, PLATFORM_THICKNESS, p.d), [side, side, top, side, side, side]);
       slab.position.set(p.x, -PLATFORM_THICKNESS / 2, p.z); slab.receiveShadow = true;
       const trim = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.5, 0.45, p.d + 0.5), gold);

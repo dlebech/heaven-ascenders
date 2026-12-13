@@ -60,11 +60,11 @@ A wrong combo input is ignored, so you keep what you have dialed. Each Ascender 
 
 There are three maps. The host picks one in the lobby, or leaves it on **Random**. The scene behind the lobby shows the picked map (Random shows each in turn):
 
-| Map | Layout |
-|---|---|
-| The Forum | One big square with an annex on each side |
-| The Causeway | A small middle, two narrow bridges to wide plazas east and west, short annexes north and south |
-| The Cloister | An island inside a square walkway, joined by four bridges, with a pit in every quarter |
+| Map | Layout | Look |
+|---|---|---|
+| The Forum | One big square with an annex on each side | Blue noon, white marble |
+| The Causeway | A small middle, two narrow bridges to wide plazas east and west, short annexes north and south | Sunset, rose marble |
+| The Cloister | An island inside a square walkway, joined by four bridges, with a pit in every quarter | Violet dusk, blue marble |
 
 Training Grounds always uses The Forum.
 

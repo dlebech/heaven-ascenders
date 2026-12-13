@@ -13,6 +13,8 @@ export interface PlatformDef { x: number; z: number; w: number; d: number }
 export interface MapDef {
   name: string; platforms: PlatformDef[]; beacons: { x: number; z: number }[];
   pillars: [number, number][]; blocks: [number, number, number?][];
+  /** Looks only: sky gradient from top to horizon, haze, marble tint, sunlight, light from below, cloud glow. */
+  look: { sky: [string, string, string]; fog: string; marble: string; sun: string; ground: string; cloud: string };
 }
 /** Every sign combination of (x, z): one entry per quadrant. */
 const quad = (x: number, z: number): [number, number][] => [[x, z], [-x, z], [x, -z], [-x, -z]];
@@ -24,6 +26,8 @@ export const MAPS: MapDef[] = [
   {
     // one big square with an annex on each side
     name: 'The Forum',
+    // clear blue noon, white marble
+    look: { sky: ['#5fb4f0', '#9bd4fa', '#e6f6ff'], fog: '#8fcdf7', marble: '#ffffff', sun: '#fff4e0', ground: '#9cc0ee', cloud: '#9cc4ea' },
     platforms: [
       { x: 0, z: 0, w: 44, d: 44 },
       { x: 0, z: -30, w: 18, d: 16 }, { x: 0, z: 30, w: 18, d: 16 },
@@ -40,6 +44,8 @@ export const MAPS: MapDef[] = [
   {
     // a small middle, two narrow bridges out to wide plazas east and west, short annexes north and south
     name: 'The Causeway',
+    // sunset, rose marble
+    look: { sky: ['#ee8a62', '#f9c494', '#fff0d8'], fog: '#f6cba4', marble: '#fff1e8', sun: '#ffeccc', ground: '#eec0b0', cloud: '#eaa684' },
     platforms: [
       { x: 0, z: 0, w: 24, d: 24 },
       { x: 19, z: 0, w: 14, d: 10 }, { x: -19, z: 0, w: 14, d: 10 },
@@ -58,6 +64,8 @@ export const MAPS: MapDef[] = [
   {
     // an island in the middle of a square walkway, joined by four bridges, with a pit in every quarter
     name: 'The Cloister',
+    // violet dusk, cool blue marble
+    look: { sky: ['#5a5fc8', '#a59bea', '#f0dcff'], fog: '#a9a0ea', marble: '#dce2ff', sun: '#f0e6ff', ground: '#a89cee', cloud: '#a49cea' },
     platforms: [
       { x: 0, z: 0, w: 20, d: 20 },
       { x: 0, z: 15, w: 8, d: 10 }, { x: 0, z: -15, w: 8, d: 10 }, { x: 15, z: 0, w: 10, d: 8 }, { x: -15, z: 0, w: 10, d: 8 },
