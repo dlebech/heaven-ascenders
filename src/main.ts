@@ -199,21 +199,31 @@ async function invite() {
 $('lobbyCode').onclick = invite;
 $('share').onclick = invite;
 
-// ---- full screen: a button, plus automatic re-entry on the first tap after coming back
+// ---- full screen: a button, plus automatic re-entry on the first tap after coming back.
+// iPad Safari only has the webkit-prefixed API before iPadOS 16.4. iPhone has none at all:
+// there the only way out of the browser bars is a Home Screen web app, so the button explains that.
+const docEl = document.documentElement as any, doc = document as any;
+const fsElement = () => document.fullscreenElement ?? doc.webkitFullscreenElement;
+const fsRequest = docEl.requestFullscreen ? () => docEl.requestFullscreen({ navigationUI: 'hide' })
+  : docEl.webkitRequestFullscreen ? () => docEl.webkitRequestFullscreen() : null;
+const fsExit = () => (document.exitFullscreen ? document.exitFullscreen() : doc.webkitExitFullscreen?.());
+const IS_IPHONE = /iPhone|iPod/.test(navigator.userAgent);
+const STANDALONE = (navigator as any).standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 let wantFs = false;
 function goFullscreen() {
   wantFs = true;
-  if (document.fullscreenElement) return;
-  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+  if (fsElement() || !fsRequest) return;
+  Promise.resolve(fsRequest())
     .then(() => (window.screen.orientation as any)?.lock?.('landscape')).catch(() => {});
 }
 $('fsBtn').onclick = (e) => {
   e.stopPropagation();
-  if (document.fullscreenElement) { wantFs = false; document.exitFullscreen?.(); } else goFullscreen();
+  if (!fsRequest) { toast('For full screen on iPhone: tap Share, then Add to Home Screen, and start the game from the new icon.', '', 7000); return; }
+  if (fsElement()) { wantFs = false; Promise.resolve(fsExit()).catch(() => {}); } else goFullscreen();
 };
-if (!document.documentElement.requestFullscreen) $('fsBtn').classList.add('hidden');
+if (!fsRequest && (!IS_IPHONE || STANDALONE)) $('fsBtn').classList.add('hidden');
 document.addEventListener('pointerdown', (e) => {
-  if (wantFs && IS_TOUCH && !document.fullscreenElement && !(e.target as HTMLElement).closest?.('#fsBtn')) goFullscreen();
+  if (wantFs && IS_TOUCH && !fsElement() && !(e.target as HTMLElement).closest?.('#fsBtn')) goFullscreen();
 }, true);
 
 // ---- how to play: one overlay, reachable from every screen
@@ -334,11 +344,12 @@ for (const m of MIRACLES) {
   mirEls.push({ el, arrows: [...el.querySelectorAll('u')] as HTMLElement[], cd: el.querySelector('.cd') as HTMLElement });
 }
 
-function toast(msg: string, cls = '') {
+function toast(msg: string, cls = '', ms = 2600) {
   const el = document.createElement('div'); el.className = 'toast ' + cls; el.textContent = msg;
+  el.style.animationDuration = ms + 'ms';
   const box = $('toasts'); box.appendChild(el);
   while (box.children.length > 3) box.firstChild!.remove();
-  setTimeout(() => el.remove(), 2600);
+  setTimeout(() => el.remove(), ms);
 }
 
 let combo: Dir[] = [];
