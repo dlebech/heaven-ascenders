@@ -22,6 +22,8 @@ There is no unit test suite. Checks are scripts in `tools/test/` that drive a ru
    - `tutorial.mjs`: Training Grounds, all eleven steps, phone viewport.
    - `round2.mjs`: touch dialing and drag-to-aim, autofire, pickers, the menu.
    - `weapons.mjs`: Holy Shockwave, weapon drops from blocks, machine gun and flamethrower.
+   - `maps.mjs`: the lobby map picker, then a short solo mission on each map.
+   - `npx tsx tools/test/flask.ts`: flask heal, cooldown and refill on revive. Protocol only, no browser.
    - `reconnect.mjs`: connection drop and return, in lobby and in a mission.
    - `quit.mjs`: leaving from the menu with two players.
    - `play.mjs`: bots play a full mission. `N=4 DIFF=2 LEN=0 SECS=150` and so on.
@@ -40,6 +42,8 @@ Notes on these scripts:
 - **Colyseus reconnect.** The SDK does not retry a drop that happens within `minUptime` of joining (default 5 s). `src/main.ts` sets it to 1 s and `maxRetries` to 60. The server holds a dropped seat for 180 s (`allowReconnection` in `onDrop`).
 - **Lobby list.** `/api/rooms` hides rooms that are private, are practice rooms, or have nobody connected (`metadata.online`). Call `updateMeta()` whenever connection count or phase changes, or the list goes stale.
 - **Training mode** shares `Game.ts` with real missions behind the `tutorial` flag. Difficulty multipliers, flask use, cooldowns and death are all special-cased there. When changing combat rules, check both paths.
+- **Maps** are `MAPS` in `shared/constants.ts`. Platforms must touch and not overlap: enemies only walk where marble is continuous (`route()` in `Game.ts` leads them through shared edges), and overlapping tops flicker. The middle of every map holds the start ring and the extraction pad. Rooms run side by side in one process, so the server reads the map from its `Game`, never from a module global. After adding or reshaping a map, check that enemies reach a player standing in each area and that none walk off.
+- **Colyseus sends no value for a state field that was never assigned.** The client sees `undefined`, not 0. Give new `GameState` fields a value in `onCreate` (as `map` and `mapPick` are).
 - **Tuning lives in `shared/constants.ts`**: `DIFFICULTIES`, miracle stats, and the gallery text (`ENEMY_INFO`, `MIRACLE_INFO`). The gallery text states numbers taken from `server/Game.ts` by hand. If a damage, radius, cooldown or enemy behaviour changes, update the gallery text and the README in the same commit.
 - **Miracle previews** (`src/gallery.ts`) share one WebGL renderer and copy into 2D canvases, one scene per frame. Do not give each preview its own WebGL context: phones cap the number of contexts.
 - **Touch layout.** Test at 844×390 landscape. The title card and the bottom-right button cluster have little room left; adding a control usually means moving another.

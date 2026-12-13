@@ -1,6 +1,6 @@
 import * as CANNON from 'cannon-es';
 import {
-  PLATFORMS, PLATFORM_THICKNESS, KILL_Y, onPlatform, BEACON_SITES, BEACON_RADIUS, EXTRACT_RADIUS, EXTRACT_SECONDS,
+  MAPS, type MapDef, PLATFORM_THICKNESS, KILL_Y, onPlatform, BEACON_RADIUS, EXTRACT_RADIUS, EXTRACT_SECONDS,
   PLAYER, ENEMY, EnemyType, EState, PropKind, PILLAR, BLOCK, ShotKind, MiracleKind, MState, MIRACLES,
   DIFFICULTY, LENGTHS, DIFFICULTIES, FLASK, TICK_RATE, TUTORIAL_STEPS,
   WeaponKind, WEAPONS, PICKUP, FLAME_FF, THROW, SHOCK,
@@ -29,6 +29,41 @@ interface ShotRun { id: string; s: Shot; x: number; z: number; vx: number; vz: n
 interface PickupRun { id: string; s: Pickup; until: number }
 interface MRun { id: string; s: Miracle; kind: MiracleKind; owner: string; body: CANNON.Body | null; state: MState; until: number; tx: number; tz: number }
 
+/** Where two touching platforms meet: a stretch of shared edge, and the direction that leads across it. */
+interface Portal { x0: number; z0: number; x1: number; z1: number; nx: number; nz: number }
+/** Routes between the platforms of a map. next[a][b] is the platform to walk to first when going from a to b. */
+interface Nav { next: number[][]; portal: (Portal | null)[][] }
+const navCache = new Map<MapDef, Nav>();
+function navFor(map: MapDef): Nav {
+  let nav = navCache.get(map);
+  if (nav) return nav;
+  const pl = map.platforms, n = pl.length;
+  const portal: (Portal | null)[][] = pl.map(() => new Array(n).fill(null));
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+    if (a === b) continue;
+    const A = pl[a], B = pl[b];
+    const zlo = Math.max(A.z - A.d / 2, B.z - B.d / 2), zhi = Math.min(A.z + A.d / 2, B.z + B.d / 2);
+    const xlo = Math.max(A.x - A.w / 2, B.x - B.w / 2), xhi = Math.min(A.x + A.w / 2, B.x + B.w / 2);
+    for (const sgn of [1, -1]) {
+      if (Math.abs(A.x + sgn * A.w / 2 - (B.x - sgn * B.w / 2)) < 0.05 && zhi - zlo > 2) { const x = A.x + sgn * A.w / 2; portal[a][b] = { x0: x, z0: zlo, x1: x, z1: zhi, nx: sgn, nz: 0 }; }
+      if (Math.abs(A.z + sgn * A.d / 2 - (B.z - sgn * B.d / 2)) < 0.05 && xhi - xlo > 2) { const z = A.z + sgn * A.d / 2; portal[a][b] = { x0: xlo, z0: z, x1: xhi, z1: z, nx: 0, nz: sgn }; }
+    }
+  }
+  // breadth-first from every destination, walking the links backwards
+  const next: number[][] = pl.map(() => new Array(n).fill(-1));
+  for (let dst = 0; dst < n; dst++) {
+    next[dst][dst] = dst;
+    const queue = [dst];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      for (let from = 0; from < n; from++) if (portal[from][cur] && next[from][dst] === -1) { next[from][dst] = cur; queue.push(from); }
+    }
+  }
+  nav = { next, portal };
+  navCache.set(map, nav);
+  return nav;
+}
+
 export type FxFn = (type: string, x: number, z: number, a?: number, b?: number | string) => void;
 
 export class Game {
@@ -51,6 +86,10 @@ export class Game {
   private ray = new CANNON.RaycastResult();
   /** Collision events are queued and handled after world.step(): removing bodies mid-step corrupts cannon-es. */
   private pendingHits: { e: ERun; other: CANNON.Body }[] = [];
+
+  /** The arena of the current mission. Rooms run side by side, so this is per game, not a module global. */
+  private map = MAPS[0];
+  private on(x: number, z: number, margin = 0) { return onPlatform(this.map.platforms, x, z, margin); }
 
   tutorial = false;
   private tcount = 0;
@@ -76,7 +115,7 @@ export class Game {
     w.addContactMaterial(new CANNON.ContactMaterial(this.matProp, this.matProp, { friction: 0.4, restitution: 0.1 }));
     w.addContactMaterial(new CANNON.ContactMaterial(this.matBeacon, this.matGround, { friction: 0.5, restitution: 0.55 }));
     w.addContactMaterial(new CANNON.ContactMaterial(this.matBeacon, this.matProp, { friction: 0.3, restitution: 0.5 }));
-    for (const p of PLATFORMS) {
+    for (const p of this.map.platforms) {
       const b = new CANNON.Body({ mass: 0, material: this.matGround, collisionFilterGroup: G_GROUND, collisionFilterMask: G_CHAR | G_PROP | G_BEACON });
       b.addShape(new CANNON.Box(new CANNON.Vec3(p.w / 2, PLATFORM_THICKNESS / 2, p.d / 2)));
       b.position.set(p.x, -PLATFORM_THICKNESS / 2, p.z);
@@ -98,7 +137,11 @@ export class Game {
     this.time = 0; st.t = 0; st.wave = 0; st.stage = 0; st.extract = 0; st.result = '';
   }
 
+  /** A mission is played on the host's map, or a random one if they left it on Random. Training is always on the first. */
   start(tutorial = false) {
+    const pick = this.state.mapPick;
+    const mi = tutorial ? 0 : MAPS[pick - 1] ? pick - 1 : Math.floor(Math.random() * MAPS.length);
+    this.map = MAPS[mi]; this.state.map = mi;
     this.reset();
     this.tutorial = tutorial; this.state.tutorial = tutorial;
     const st = this.state;
@@ -106,30 +149,15 @@ export class Game {
     const len = LENGTHS[st.length] ?? LENGTHS[1], diff = DIFFICULTIES[st.difficulty] ?? DIFFICULTIES[1];
     st.mercies = Math.max(0, (n === 1 ? 3 : 2) + diff.mercies);
     // props
-    for (let i = 0; i < 8; i++) {
-      const a = (i + 0.5) * Math.PI / 4;
-      this.addProp(PropKind.Pillar, Math.sin(a) * 13.5, Math.cos(a) * 13.5);
-    }
-    for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      // annex entrance pillars + outer-corner pillars
-      const px = sz !== 0 ? 1 : 0, pz = sx !== 0 ? 1 : 0; // perpendicular axis
-      for (const side of [-1, 1]) {
-        this.addProp(PropKind.Pillar, sx * 20 + px * side * 7.5, sz * 20 + pz * side * 7.5);
-        this.addProp(PropKind.Block, sx * 25 + px * side * 4.2, sz * 25 + pz * side * 4.2);
-      }
-    }
-    for (const [bx, bz] of [[7, 7], [-7, 7], [7, -7], [-7, -7], [17, 17], [-17, -17], [17, -17], [-17, 17], [4.5, 10], [-4.5, -10]]) {
-      this.addProp(PropKind.Block, bx, bz);
-    }
-    // stacked blocks for extra chaos
-    this.addProp(PropKind.Block, 17, 17, 2.4); this.addProp(PropKind.Block, -17, -17, 2.4);
+    for (const [x, z] of this.map.pillars) this.addProp(PropKind.Pillar, x, z);
+    for (const [x, z, y] of this.map.blocks) this.addProp(PropKind.Block, x, z, y);
     // a share of the blocks hold a weapon, machine guns and flamethrowers in turn
     const blocks = [...this.props.values()].filter((pr) => pr.kind === PropKind.Block).sort(() => Math.random() - 0.5);
     const first = Math.random() < 0.5 ? 0 : 1;
     blocks.slice(0, Math.round(blocks.length * PICKUP.chance)).forEach((pr, k) => { pr.loot = (k + first) % 2 ? WeaponKind.Flamethrower : WeaponKind.MachineGun; });
 
     // objectives
-    const sites = tutorial ? [] : [...BEACON_SITES].sort(() => Math.random() - 0.5).slice(0, len.beacons);
+    const sites = tutorial ? [] : [...this.map.beacons].sort(() => Math.random() - 0.5).slice(0, len.beacons);
     sites.forEach((s, i) => {
       const o = new Objective(); o.x = s.x; o.z = s.z; o.progress = 0; o.active = false;
       st.objectives.set('o' + i, o);
@@ -139,7 +167,7 @@ export class Game {
     st.players.forEach((s, id) => {
       const a = (i++ / n) * Math.PI * 2;
       s.kills = 0; s.ff = 0; s.deaths = 0; s.falls = 0; s.revives = 0; s.extracted = false;
-      s.cd0 = s.cd1 = s.cd2 = s.cd3 = s.cd4 = 0; s.flasks = tutorial ? FLASK.start : diff.flasks; s.drinkUntil = 0;
+      s.cd0 = s.cd1 = s.cd2 = s.cd3 = s.cd4 = 0; s.flasks = tutorial ? FLASK.start : diff.flasks; s.flaskAt = 0;
       this.addPlayer(id, s, Math.sin(a) * 3, Math.cos(a) * 3);
     });
     this.nextWaveAt = tutorial ? 1e9 : 5;
@@ -234,12 +262,14 @@ export class Game {
     this.fx('dive', p.body.position.x, p.body.position.z);
   }
 
-  /** Ambrosia Flask: a 1.2s drink that heals to full. Getting knocked about spills it. */
+  /** Ambrosia Flask: heals to full at once, then the next one has to wait out FLASK.cooldown. */
   flask(id: string) {
     const p = this.players.get(id);
-    if (!p || !p.s.alive || !this.running || p.s.flasks <= 0 || p.s.hp >= PLAYER.hp || p.s.drinkUntil > 0) return;
-    p.s.drinkUntil = q(this.time + FLASK.drink);
-    this.fx('drink', p.body.position.x, p.body.position.z, 0, id);
+    if (!p || !p.s.alive || !this.running || p.s.flasks <= 0 || p.s.hp >= PLAYER.hp || this.time < p.s.flaskAt) return;
+    if (!this.tutorial) p.s.flasks--;
+    p.s.hp = PLAYER.hp;
+    p.s.flaskAt = q(this.time + (this.tutorial ? 2 : FLASK.cooldown));
+    this.fx('flask', p.body.position.x, p.body.position.z, 0, id);
   }
 
   reload(id: string) {
@@ -325,7 +355,7 @@ export class Game {
 
   private killPlayer(p: PRun, fell: boolean, cause = '') {
     if (!p.s.alive) return;
-    p.s.alive = false; p.s.hp = 0; p.s.deaths++; p.s.drinkUntil = 0; p.s.weapon = WeaponKind.Rifle; p.s.weaponUntil = 0;
+    p.s.alive = false; p.s.hp = 0; p.s.deaths++; p.s.weapon = WeaponKind.Rifle; p.s.weaponUntil = 0;
     if (fell) p.s.falls++;
     if (p.inWorld) { this.world.removeBody(p.body); p.inWorld = false; }
     this.fx(fell ? 'pfall' : 'pdie', p.body.position.x, p.body.position.z, 0, p.id);
@@ -337,6 +367,8 @@ export class Game {
     p.body.velocity.setZero();
     if (!p.inWorld) { this.world.addBody(p.body); p.inWorld = true; }
     p.s.alive = true; p.s.hp = PLAYER.hp; p.s.ammo = PLAYER.mag; p.s.reloadUntil = 0;
+    // back with a full set of flasks, ready to use
+    p.s.flasks = this.tutorial ? FLASK.max : this.diff().flasks; p.s.flaskAt = 0;
     p.s.invulnUntil = q(this.time + 2.5);
     p.knock = 0;
     this.fx('revive', x, z, 0, p.id);
@@ -375,7 +407,7 @@ export class Game {
     this.world.removeBody(pr.body);
     this.props.delete(pr.id);
     this.state.props.delete(pr.id);
-    if (pr.loot !== WeaponKind.Rifle && pr.body.position.y > -1 && onPlatform(x, z, 0.6)) {
+    if (pr.loot !== WeaponKind.Rifle && pr.body.position.y > -1 && this.on(x, z, 0.6)) {
       const s = new Pickup(); s.kind = pr.loot; s.x = q(x); s.z = q(z);
       const until = this.time + PICKUP.life; s.until = q(until);
       const id = this.nid('k');
@@ -450,7 +482,7 @@ export class Game {
   private spawnPoint(): [number, number] {
     let best: [number, number] = [0, -34], bestD = -1;
     for (let i = 0; i < 24; i++) {
-      const pl = PLATFORMS[Math.floor(Math.random() * PLATFORMS.length)];
+      const pl = this.map.platforms[Math.floor(Math.random() * this.map.platforms.length)];
       // bias toward the edges
       const ex = Math.random() < 0.5 ? (Math.random() < 0.5 ? -1 : 1) * (pl.w / 2 - 2.5) : rand(-pl.w / 2 + 2.5, pl.w / 2 - 2.5);
       const ez = Math.random() < 0.5 ? (Math.random() < 0.5 ? -1 : 1) * (pl.d / 2 - 2.5) : rand(-pl.d / 2 + 2.5, pl.d / 2 - 2.5);
@@ -516,7 +548,7 @@ export class Game {
       for (const t of pack) {
         if (this.enemies.size >= cap && t === EnemyType.Cherub) break;
         let x = cx + rand(-2.5, 2.5), z = cz + rand(-2.5, 2.5);
-        if (!onPlatform(x, z, 1.5)) { x = cx; z = cz; }
+        if (!this.on(x, z, 1.5)) { x = cx; z = cz; }
         this.spawnEnemy(t, x, z);
       }
       this.fx('spawn', cx, cz, pack[0]);
@@ -621,7 +653,7 @@ export class Game {
   }
 
   private grounded(b: CANNON.Body, r: number) {
-    return b.position.y < r + 0.25 && b.position.y > r - 0.4 && Math.abs(b.velocity.y) < 4 && onPlatform(b.position.x, b.position.z, -r * 0.7);
+    return b.position.y < r + 0.25 && b.position.y > r - 0.4 && Math.abs(b.velocity.y) < 4 && this.on(b.position.x, b.position.z, -r * 0.7);
   }
 
   private stepPlayers(dt: number) {
@@ -637,11 +669,6 @@ export class Game {
       b.velocity.x += (p.mx * PLAYER.speed * firingSlow - b.velocity.x) * ctl;
       b.velocity.z += (p.mz * PLAYER.speed * firingSlow - b.velocity.z) * ctl;
 
-      // flask
-      if (s.drinkUntil > 0) {
-        if (p.knock > 0.5) { s.drinkUntil = 0; this.fx('spill', b.position.x, b.position.z, 0, p.id); }
-        else if (t >= s.drinkUntil) { s.drinkUntil = 0; if (!this.tutorial) s.flasks--; s.hp = PLAYER.hp; this.fx('flask', b.position.x, b.position.z, 0, p.id); }
-      }
       // reload
       if (s.reloadUntil > 0 && t >= s.reloadUntil) { s.reloadUntil = 0; s.ammo = PLAYER.mag; }
       // fire. A picked-up weapon needs no ammo: it runs out on a timer and the rifle comes back.
@@ -649,7 +676,7 @@ export class Game {
       const special = s.weapon !== WeaponKind.Rifle;
       const w = WEAPONS[s.weapon] ?? WEAPONS[0];
       p.fireCd -= dt;
-      if (p.fire && p.fireCd <= 0 && (special || s.reloadUntil === 0) && t > s.diveUntil && s.drinkUntil === 0) {
+      if (p.fire && p.fireCd <= 0 && (special || s.reloadUntil === 0) && t > s.diveUntil) {
         if (special || s.ammo > 0) {
           // fast weapons carry the remainder over, so their rate is not rounded up to whole ticks
           p.fireCd = special ? Math.max(p.fireCd, -dt) + w.interval : w.interval;
@@ -683,17 +710,45 @@ export class Game {
     return best;
   }
 
+  private platformAt(x: number, z: number) {
+    const pl = this.map.platforms;
+    for (let i = 0; i < pl.length; i++) if (Math.abs(x - pl[i].x) <= pl[i].w / 2 + 0.2 && Math.abs(z - pl[i].z) <= pl[i].d / 2 + 0.2) return i;
+    return -1;
+  }
+
+  /**
+   * Direction to walk from (x,z) to reach (tx,tz) without leaving the marble. On the same platform that is a straight
+   * line. Otherwise it leads through the edge shared with the next platform on the way, so pits and gaps are walked around.
+   */
+  private route(x: number, z: number, tx: number, tz: number, radius: number): [number, number] {
+    const straight = (): [number, number] => { const d = Math.hypot(tx - x, tz - z) || 1; return [(tx - x) / d, (tz - z) / d]; };
+    const a = this.platformAt(x, z), b = this.platformAt(tx, tz);
+    if (a < 0 || b < 0 || a === b) return straight();
+    const nav = navFor(this.map), hop = nav.next[a][b], pt = hop >= 0 ? nav.portal[a][hop] : null;
+    if (!pt) return straight();
+    // cross the shared edge as close to the straight line as its width allows, keeping clear of its ends
+    const m = Math.min(radius + 0.8, (Math.abs(pt.x1 - pt.x0) + Math.abs(pt.z1 - pt.z0)) / 2 - 0.1);
+    const px = pt.nx ? pt.x0 : Math.min(pt.x1 - m, Math.max(pt.x0 + m, tx));
+    const pz = pt.nz ? pt.z0 : Math.min(pt.z1 - m, Math.max(pt.z0 + m, tz));
+    const gx = px + pt.nx * 1.5 - x, gz = pz + pt.nz * 1.5 - z, d = Math.hypot(gx, gz) || 1;
+    return [gx / d, gz / d];
+  }
+
   /** Steer velocity toward (dx,dz)*speed while refusing to walk off the clouds. */
   private steer(e: ERun, dx: number, dz: number, speed: number, ctl = 0.2) {
     const b = e.body;
     const l = Math.hypot(dx, dz);
     if (l > 0.001) { dx /= l; dz /= l; } else { dx = 0; dz = 0; speed = 0; }
     const look = ENEMY[e.type].radius + 1.6;
-    if (speed > 0 && !onPlatform(b.position.x + dx * look, b.position.z + dz * look, 0.3)) {
-      // try sliding along an axis, otherwise head for the middle
-      if (onPlatform(b.position.x + Math.sign(dx) * look, b.position.z, 0.3) && Math.abs(dx) > 0.2) { dz = 0; dx = Math.sign(dx); }
-      else if (onPlatform(b.position.x, b.position.z + Math.sign(dz) * look, 0.3) && Math.abs(dz) > 0.2) { dx = 0; dz = Math.sign(dz); }
-      else { const cl = Math.hypot(b.position.x, b.position.z) || 1; dx = -b.position.x / cl; dz = -b.position.z / cl; }
+    if (speed > 0 && !this.on(b.position.x + dx * look, b.position.z + dz * look, 0.3)) {
+      // try sliding along an axis, otherwise head for the middle of the platform underfoot
+      if (this.on(b.position.x + Math.sign(dx) * look, b.position.z, 0.3) && Math.abs(dx) > 0.2) { dz = 0; dx = Math.sign(dx); }
+      else if (this.on(b.position.x, b.position.z + Math.sign(dz) * look, 0.3) && Math.abs(dz) > 0.2) { dx = 0; dz = Math.sign(dz); }
+      else {
+        const pf = this.map.platforms[this.platformAt(b.position.x, b.position.z)] ?? this.map.platforms[0];
+        const cx = pf.x - b.position.x, cz = pf.z - b.position.z, cl = Math.hypot(cx, cz) || 1;
+        dx = cx / cl; dz = cz / cl;
+      }
     }
     b.velocity.x += (dx * speed - b.velocity.x) * ctl;
     b.velocity.z += (dz * speed - b.velocity.z) * ctl;
@@ -731,13 +786,15 @@ export class Game {
       const dx = tx - b.position.x, dz = tz - b.position.z;
       const d = Math.hypot(dx, dz) || 0.001;
       const nx = dx / d, nz = dz / d;
+      // nx,nz points straight at the target (for facing and attacks); gx,gz is the way to walk there
+      const [gx, gz] = this.route(b.position.x, b.position.z, tx, tz, def.radius);
 
       switch (e.type) {
         case EnemyType.Cherub: {
           e.dirX = nx; e.dirZ = nz;
           // slight swarm wobble so packs don't form a conga line
           const wob = Math.sin(t * 3 + b.id) * 0.45;
-          this.steer(e, nx - nz * wob, nz + nx * wob, def.speed, 0.16);
+          this.steer(e, gx - gz * wob, gz + gx * wob, def.speed, 0.16);
           if (d < def.radius + PLAYER.radius + 0.35 && e.atkCd <= 0 && Math.abs(target.body.position.y - b.position.y) < 1.5) {
             e.atkCd = 0.85;
             this.damagePlayer(target, 7, '', 'cherub');
@@ -749,7 +806,7 @@ export class Game {
         case EnemyType.Spitter: {
           e.dirX = nx; e.dirZ = nz;
           let mx = 0, mz = 0;
-          if (d > 13) { mx = nx; mz = nz; }
+          if (d > 13) { mx = gx; mz = gz; }
           else if (d < 8.5) { mx = -nx; mz = -nz; }
           else { mx = -nz * e.strafe; mz = nx * e.strafe; if (Math.random() < 0.005) e.strafe *= -1; }
           this.steer(e, mx, mz, def.speed);
@@ -775,7 +832,7 @@ export class Game {
                 for (let i = 0; i < 3; i++) {
                   const a = rand(0, Math.PI * 2);
                   let x = b.position.x + Math.sin(a) * 1.8, z = b.position.z + Math.cos(a) * 1.8;
-                  if (!onPlatform(x, z, 0.8)) { x = b.position.x; z = b.position.z; }
+                  if (!this.on(x, z, 0.8)) { x = b.position.x; z = b.position.z; }
                   const c = this.spawnEnemy(EnemyType.Cherub, x, z, 2.5);
                   c.body.velocity.set(Math.sin(a) * 4, 6, Math.cos(a) * 4);
                 }
@@ -793,7 +850,7 @@ export class Game {
             break;
           }
           let mx = 0, mz = 0;
-          if (d > 18) { mx = nx; mz = nz; }
+          if (d > 18) { mx = gx; mz = gz; }
           else if (d < 12) { mx = -nx; mz = -nz; }
           else { mx = -nz * e.strafe; mz = nx * e.strafe; if (Math.random() < 0.004) e.strafe *= -1; }
           this.steer(e, mx, mz, def.speed);
@@ -818,7 +875,7 @@ export class Game {
             if (e.timer <= 0) { s.state = EState.Move; e.chargeCd = rand(3.5, 5.5); }
           } else {
             e.dirX = nx; e.dirZ = nz;
-            this.steer(e, nx, nz, def.speed, 0.15);
+            this.steer(e, gx, gz, def.speed, 0.15);
             if (e.chargeCd <= 0 && d < 20 && d > 3.5) { s.state = EState.Windup; e.timer = 1.15; }
             else if (d < def.radius + 1.6 && e.atkCd <= 0) {
               e.atkCd = 1.6;
@@ -967,7 +1024,7 @@ export class Game {
         m.s.x = q(b.position.x); m.s.y = q(b.position.y); m.s.z = q(b.position.z);
         if (b.position.y < -3) { this.endMiracle(m); this.fx('fizz', b.position.x, b.position.z); continue; }
         // It sticks exactly where it was aimed (the flight ends on a tick, a little past the spot). Over a gap it keeps falling and fizzles.
-        if (t >= m.until && onPlatform(m.tx, m.tz)) {
+        if (t >= m.until && this.on(m.tx, m.tz)) {
           this.world.removeBody(b); m.body = null;
           m.s.x = q(m.tx); m.s.z = q(m.tz); m.s.y = 0;
           if (def.telegraph > 0) { m.state = MState.Telegraph; m.until = t + def.telegraph; }
@@ -987,7 +1044,7 @@ export class Game {
             for (const p of dead) {
               const a = (i++ / Math.max(1, dead.length)) * Math.PI * 2;
               let x2 = x + (dead.length > 1 ? Math.sin(a) * 1.2 : 0), z2 = z + (dead.length > 1 ? Math.cos(a) * 1.2 : 0);
-              if (!onPlatform(x2, z2, 0.5)) { x2 = 0; z2 = 0; }
+              if (!this.on(x2, z2, 0.5)) { x2 = 0; z2 = 0; }
               this.revivePlayer(p, x2, z2);
               revived++;
             }
@@ -1161,7 +1218,7 @@ export class Game {
       if (this.enemies.size === 0) this.tutorialDone();
     } else if (step === 'flask') {
       // keep them hurt enough to be allowed to drink
-      for (const p of this.players.values()) if (p.s.hp > 60 && p.s.drinkUntil === 0) p.s.hp = 35;
+      for (const p of this.players.values()) if (p.s.hp > 60) p.s.hp = 35;
     } else if (step === 'shock') {
       // shot them instead? More cherubs drop in until the shockwave has been tried
       const fp = this.players.values().next().value;

@@ -36,7 +36,7 @@ Hold the phone in landscape. The full-screen button works on Android and iPad. i
 | Aim / fire | Mouse / left button | Right stick (fires for as long as you hold it) |
 | Dive | Space | Dive button |
 | Reload | R | Automatic when the magazine is empty |
-| Ambrosia Flask (full heal, 1.2 s drink) | Q | Flask button |
+| Ambrosia Flask (instant full heal, then 8 s before the next) | Q | Flask button |
 | Miracles | Hold Shift, tap the combo on arrows/WASD; thrown at the cursor, where a ring shows the landing spot | Tap Miracle, then tap the arrow pad or swipe (one direction per stroke). Then drag on the right side to move the landing ring and let go to throw; a plain tap throws 8 m the way you face |
 
 | Miracle | Combo | Effect |
@@ -49,16 +49,26 @@ Hold the phone in landscape. The full-screen button works on Android and iPad. i
 
 Thrown Miracles fly over blocks and pillars and stick where they land. Throw range is 2.5 to 18 m.
 
-A third of the marble blocks hold a weapon. Break the block (shooting it works) and walk over the drop within 25 seconds to swap your rifle for 10 seconds, with no reloading:
+Just under half of the marble blocks hold a weapon. Break the block (shooting it works) and walk over the drop within 25 seconds to swap your rifle for 10 seconds, with no reloading:
 
 | Weapon | What it does |
 |---|---|
 | Machine gun | About twice the rifle's rate of fire, a little less accurate |
 | Flamethrower | Short range. Each puff burns every enemy it passes through, and teammates too (35% damage) |
 
-A wrong combo input is ignored, so you keep what you have dialed. Each Ascender carries two flasks; every activated beacon refills one, and getting knocked about mid-drink spills it. Bullets do 25% damage to teammates but keep their knockback; explosions hurt everyone fully, apart from the Holy Shockwave.
+A wrong combo input is ignored, so you keep what you have dialed. Each Ascender carries two flasks; every activated beacon refills one, and anyone who is revived comes back with a full set. Bullets do 25% damage to teammates but keep their knockback; explosions hurt everyone fully, apart from the Holy Shockwave.
 
-The host picks **Length** (Short 2 / Standard 3 / Long 4 beacons) and **Difficulty** (Standard is the baseline; Wrathful has 1.4× enemies and one fewer Mercy; Mild has half the enemies doing 60% damage, later golems and weavers, slower waves, three flasks, two extra Mercies, and beacons that keep charging at half speed while contested) in the lobby. Fewer than four players is fine: enemy budgets also scale by squad size (45% solo, 65% duo, 85% trio), and the squad gets Divine Mercies (free full-squad revives; three when solo, two otherwise, before the difficulty adjustment). The `?` button on every screen shows the controls.
+There are three maps. The host picks one in the lobby, or leaves it on **Random**:
+
+| Map | Layout |
+|---|---|
+| The Forum | One big square with an annex on each side |
+| The Causeway | A small middle, two narrow bridges to wide plazas east and west, short annexes north and south |
+| The Cloister | An island inside a square walkway, joined by four bridges, with a pit in every quarter |
+
+Training Grounds always uses The Forum.
+
+The host also picks **Length** (Short 2 / Standard 3 / Long 4 beacons) and **Difficulty** (Standard is the baseline; Wrathful has 1.4× enemies and one fewer Mercy; Mild has half the enemies doing 60% damage, later golems and weavers, slower waves, three flasks, two extra Mercies, and beacons that keep charging at half speed while contested) in the lobby. Fewer than four players is fine: enemy budgets also scale by squad size (45% solo, 65% duo, 85% trio), and the squad gets Divine Mercies (free full-squad revives; three when solo, two otherwise, before the difficulty adjustment). The `?` button on every screen shows the controls.
 
 ## Deploy
 
@@ -94,6 +104,6 @@ tools/    blender/ (model generators + preview renderer), test/ (headless smoke 
 ```
 
 - `npm run assets` rebuilds the models (`blender` must be on PATH); `blender -b -P tools/blender/preview.py` renders previews.
-- `npm run typecheck`, `npx tsx tools/test/smoke.ts` (protocol test against a running server), `node tools/test/play.mjs` (bot playtest in headless Chrome; `N=2 SECS=120 MOBILE=1`), `node tools/test/round2.mjs` (touch dialing, autofire, pickers, help), `node tools/test/tutorial.mjs` (walks the whole training sequence), `node tools/test/reconnect.mjs` (connection drop and return), `node tools/test/audio-check.mjs`. `DIFF=0..2 LEN=0..2` pick difficulty and length for `play.mjs`.
+- `npm run typecheck`, `npx tsx tools/test/smoke.ts` (protocol test against a running server), `node tools/test/play.mjs` (bot playtest in headless Chrome; `N=2 SECS=120 MOBILE=1`), `node tools/test/round2.mjs` (touch dialing, autofire, pickers, help), `node tools/test/maps.mjs` (lobby map picker, one short mission per map), `node tools/test/weapons.mjs` (weapon drops, Holy Shockwave), `npx tsx tools/test/flask.ts` (flask rules, no browser), `node tools/test/tutorial.mjs` (walks the whole training sequence), `node tools/test/reconnect.mjs` (connection drop and return), `node tools/test/audio-check.mjs`. `DIFF=0..2 LEN=0..2` pick difficulty and length for `play.mjs`.
 
 A dropped connection keeps its seat for 3 minutes, in the lobby and in a mission, so switching apps to share the code is safe.

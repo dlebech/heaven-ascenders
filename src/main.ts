@@ -6,7 +6,7 @@ import { startMiraclePreviews } from './gallery.ts';
 import { Input, IS_TOUCH, AIM_DEAD } from './input.ts';
 // @ts-ignore plain JS module (Web Audio synth)
 import { initAudio, sfx, setMuted, isMuted, setMusicLevel } from './audio.js';
-import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, MIRACLE_INFO, ENEMY, MiracleKind, FLASK, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, WEAPONS, WeaponKind, PICKUP, THROW, type Dir } from '../shared/constants.ts';
+import { MIRACLES, PLAYER, PLAYER_COLORS, EXTRACT_SECONDS, ENEMY_NAMES, ENEMY_INFO, MIRACLE_INFO, ENEMY, MiracleKind, FLASK, MAPS, LENGTHS, DIFFICULTIES, TUTORIAL_STEPS, WEAPONS, WeaponKind, PICKUP, THROW, type Dir } from '../shared/constants.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
@@ -20,7 +20,7 @@ const render = new Renderer3D($<HTMLCanvasElement>('c'));
 const input = new Input();
 let room: Room<any> | null = null;
 let myId = '';
-const EMPTY = { phase: 'lobby', t: 0, stage: 0, extract: 0, players: new Map(), enemies: new Map(), props: new Map(), shots: new Map(), miracles: new Map(), objectives: new Map() };
+const EMPTY = { phase: 'lobby', map: 0, t: 0, stage: 0, extract: 0, players: new Map(), enemies: new Map(), props: new Map(), shots: new Map(), miracles: new Map(), objectives: new Map() };
 (window as any).__game = { get room() { return room; }, render, input };
 
 // ------------------------------------------------------------------ landing
@@ -151,7 +151,7 @@ const TUT: Record<(typeof TUTORIAL_STEPS)[number], { title: string; touch: strin
   move: { title: 'Move', touch: 'Drag the <b>left stick</b> and walk into the green ring.', desk: 'Use <b>W A S D</b> to walk into the green ring.' },
   dive: { title: 'Dive', touch: 'Tap <b>Dive</b> twice. It launches you where you are moving — great for dodging, terrible near edges.', desk: 'Press <b>Space</b> twice. It launches you where you are moving — great for dodging, terrible near edges.' },
   shoot: { title: 'Aim and fire', touch: 'Hold the <b>right stick</b> toward the cherubs: it aims and fires for as long as you hold it. It reloads itself when the magazine runs dry.', desk: 'Aim with the <b>mouse</b> and hold the <b>left button</b> to shoot the cherubs. <b>R</b> reloads.' },
-  flask: { title: 'Ambrosia Flask', touch: 'You are hurt. Tap <b>Flask</b> and stay out of trouble for 1.2 seconds to heal to full.', desk: 'You are hurt. Press <b>Q</b> and stay out of trouble for 1.2 seconds to heal to full.' },
+  flask: { title: 'Ambrosia Flask', touch: 'You are hurt. Tap <b>Flask</b> to heal to full at once. In a mission the next flask then takes a few seconds to be ready.', desk: 'You are hurt. Press <b>Q</b> to heal to full at once. In a mission the next flask then takes a few seconds to be ready.' },
   wrath: { title: 'Miracle: Wrath Bomb', touch: 'Tap <b>Miracle</b> and tap <b>◀ ▶ ◀</b>. Then drag on the right side to move the ring onto the cherubs, and let go to throw.', desk: 'Point at the cherubs, hold <b>Shift</b> and tap <b>◀ ▶ ◀</b> (arrows or A D A).' },
   shock: { title: 'Miracle: Holy Shockwave', touch: 'Cherubs all over you! Tap <b>Miracle</b> and tap <b>▼ ▼</b>. No aiming: it goes off around you and flings them away without hurting you.', desk: 'Cherubs all over you! Hold <b>Shift</b> and tap <b>▼ ▼</b>. No aiming: it goes off around you and flings them away without hurting you.' },
   smite: { title: 'Miracle: Smite Beam', touch: 'Tap <b>Miracle</b>, dial <b>▲ ▶ ▼ ▼</b>, drag the ring onto the golem and let go. Then get out of the red circle!', desk: 'Point at the golem, hold <b>Shift</b>, dial <b>▲ ▶ ▼ ▼</b>, then get out of the red circle!' },
@@ -295,6 +295,7 @@ $('helpTabs').querySelectorAll('button').forEach((b) => b.addEventListener('clic
 $('help').addEventListener('pointerdown', (e) => { if (e.target === $('help')) show('help', false); });
 
 // ---- host mission options
+$('mapSeg').insertAdjacentHTML('beforeend', MAPS.map((m) => `<button>${m.name.replace(/^The /, '')}</button>`).join(''));
 for (const seg of document.querySelectorAll<HTMLElement>('#opts .seg')) {
   [...seg.children].forEach((b, i) => (b as HTMLElement).onclick = () => {
     if (room?.state.hostId !== myId) return;
@@ -306,7 +307,7 @@ let lobbyKey = '';
 function drawLobby(st: any) {
   const parts: string[] = [];
   st.players.forEach((p: any, id: string) => parts.push(`${id}|${p.name}|${p.color}|${p.ready}`));
-  const key = parts.join(';') + st.hostId + st.code + st.length + st.difficulty;
+  const key = parts.join(';') + st.hostId + st.code + st.length + st.difficulty + st.mapPick;
   if (key === lobbyKey) return;
   lobbyKey = key;
   $('lobbyCode').textContent = st.code;
@@ -322,7 +323,7 @@ function drawLobby(st: any) {
   const amHost = st.hostId === myId;
   const me = st.players.get(myId);
   for (const seg of document.querySelectorAll<HTMLElement>('#opts .seg')) {
-    const val = seg.dataset.opt === 'length' ? st.length : st.difficulty;
+    const val = st[seg.dataset.opt!];
     seg.classList.toggle('ro', !amHost);
     [...seg.children].forEach((b, i) => b.classList.toggle('on', i === val));
   }
@@ -333,7 +334,7 @@ function drawLobby(st: any) {
   $<HTMLButtonElement>('ascend').disabled = !allReady; $<HTMLButtonElement>('train').disabled = !allReady;
   $('lobbyHint').textContent = amHost
     ? (allReady ? `${n === 1 ? 'Solo ascension (fewer foes).' : n + ' Ascenders assembled.'} ${len.beacons} beacons, ${dif.name.toLowerCase()} resistance.` : 'Waiting for everyone to ready up…')
-    : `Waiting for the host to Ascend… (${len.name}, ${dif.name})`;
+    : `Waiting for the host to Ascend… (${len.name}, ${dif.name}, ${MAPS[st.mapPick - 1]?.name ?? 'random map'})`;
 }
 
 // ------------------------------------------------------------------ HUD
@@ -473,9 +474,11 @@ function drawHud(st: any) {
   ($('reloadbar').firstElementChild as HTMLElement).style.width = reloading ? Math.min(100, (1 - (me.reloadUntil - now) / PLAYER.reload) * 100) + '%' : '0%';
   if (me.flasks !== lastFlask) {
     lastFlask = me.flasks; $('flaskN').textContent = String(me.flasks);
-    $('flask').classList.toggle('none', me.flasks === 0); $('btnFlask').classList.toggle('none', me.flasks === 0);
   }
-  ($('drinkbar').firstElementChild as HTMLElement).style.width = me.drinkUntil > now ? Math.min(100, (1 - (me.drinkUntil - now) / FLASK.drink) * 100) + '%' : '0%';
+  // greyed out while there is none left or the last one is still wearing off; the bar fills as the next gets ready
+  const flaskWait = me.flaskAt - now, flaskOff = me.flasks === 0 || flaskWait > 0;
+  $('flask').classList.toggle('none', flaskOff); $('btnFlask').classList.toggle('none', flaskOff);
+  ($('drinkbar').firstElementChild as HTMLElement).style.width = flaskWait > 0 && me.flasks > 0 ? Math.min(100, (1 - flaskWait / FLASK.cooldown) * 100) + '%' : '0%';
   $('vignette').style.opacity = performance.now() < hurtUntil ? '1' : me.alive && me.hp <= 30 ? '0.45' : '0';
 
   // objective
@@ -582,9 +585,7 @@ function onFx(m: [string, number, number, number, number | string]) {
     case 'weave': sfx.weave(v); sfx.hum(v); break;
     case 'bite': sfx.squeak(v * 0.7); sfx.giggle(v); break;
     case 'spawn': if (a === 0) sfx.giggle(v * 0.7); break;
-    case 'drink': sfx.drink(b === myId ? 1 : v * 0.6); break;
-    case 'flask': sfx.flaskDone(b === myId ? 1 : v * 0.6); if (b === myId) toast('Ambrosia! Fully healed'); break;
-    case 'spill': if (b === myId) { toast('Flask spilled!', 'red'); sfx.deny(); } break;
+    case 'flask': sfx.drink(b === myId ? 1 : v * 0.6); sfx.flaskDone(b === myId ? 1 : v * 0.6); if (b === myId) toast('Ambrosia! Fully healed'); break;
     case 'dive': sfx.dive(v); break;
     case 'reload': if (b === myId) sfx.reload(1); break;
     case 'throw': sfx.throw_(v); break;
@@ -639,7 +640,7 @@ function frame(tNow: number) {
         if (soloPractice) { soloPractice = false; $('leave').click(); return; }   // solo training ends back at the title screen
         setScreen('lobby');
       }
-      else if (st.phase === 'playing') { setScreen('game'); lastTut = -2; toast(st.tutorial ? 'Welcome to the Training Grounds' : 'Ascend! Activate the beacons.', 'gold'); sfx.horn(); }
+      else if (st.phase === 'playing') { setScreen('game'); lastTut = -2; toast(st.tutorial ? 'Welcome to the Training Grounds' : `${MAPS[st.map]?.name ?? 'Ascend'}: activate the beacons!`, 'gold'); sfx.horn(); }
       else if (st.phase === 'ended') { endAt = tNow + (st.result === 'win' ? 2200 : 1400); input.enabled = false; }
     }
     if (st.phase === 'ended' && screen !== 'summary' && tNow >= endAt) { drawSummary(st); setScreen('summary'); }

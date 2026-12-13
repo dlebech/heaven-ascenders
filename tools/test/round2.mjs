@@ -18,7 +18,7 @@ await m.tap('#share'); await m.waitForTimeout(300); res.shareLabel = await m.tex
 await m.screenshot({ path: `${OUT}/lobby.png` });
 await m.tap('#helpBtn'); res.helpInLobby = await m.isVisible('#help'); await m.tap('#helpClose');
 await m.tap('#ascend'); await m.waitForSelector('#hud:not(.hidden)');
-const me = () => m.evaluate(() => { const g = window.__game, s = g.room.state, q = s.players.get(g.room.sessionId); return { ammo: q.ammo, hp: q.hp, flasks: q.flasks, drink: q.drinkUntil, cd0: q.cd0, cd1: q.cd1, cd2: q.cd2, x: q.x, z: q.z, mir: s.miracles.size, beacons: s.objectives.size, merc: s.mercies }; });
+const me = () => m.evaluate(() => { const g = window.__game, s = g.room.state, q = s.players.get(g.room.sessionId); return { ammo: q.ammo, hp: q.hp, flasks: q.flasks, flaskAt: q.flaskAt, t: s.t, cd0: q.cd0, cd1: q.cd1, cd2: q.cd2, x: q.x, z: q.z, mir: s.miracles.size, beacons: s.objectives.size, merc: s.mercies }; });
 res.beacons = (await me()).beacons; res.mercies = (await me()).merc;
 const cdp = await ctx.newCDPSession(m);
 const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id, radiusX: 8, radiusY: 8, force: 1 })) });
@@ -47,13 +47,14 @@ const a = await me();
 await touch('touchStart', [[720, 300, 2]]); await touch('touchMove', [[731, 300, 2]]); await m.waitForTimeout(900);
 res.firingClass = await m.evaluate(() => document.querySelector('#zoneR .stick').classList.contains('firing'));
 await touch('touchEnd', []); const b = await me(); res.ammoUsedSmallDeflection = a.ammo - b.ammo;
-// 4) flask: hurt ourselves with a wrath bomb at our feet, then drink
+// 4) flask: hurt ourselves with a wrath bomb at our feet, then drink. It heals at once and then has a cooldown.
 await m.evaluate(() => { const g = window.__game; const q = g.room.state.players.get(g.room.sessionId); g.room.send('miracle', [2, q.x, q.z]); });
 await m.waitForTimeout(7500); // wrath cooldown
 await m.evaluate(() => { const g = window.__game; const q = g.room.state.players.get(g.room.sessionId); g.room.send('miracle', [0, q.x + 2.6, q.z]); });
 await m.waitForTimeout(2600); const hurt = await me(); res.hpAfterBomb = hurt.hp;
-await m.tap('#btnFlask'); await m.waitForTimeout(500); res.drinking = (await me()).drink > 0; await m.screenshot({ path: `${OUT}/drink.png` });
-await m.waitForTimeout(1800); const healed = await me(); res.hpAfterFlask = healed.hp; res.flasksLeft = healed.flasks;
+await m.tap('#btnFlask'); await m.waitForTimeout(250); const healed = await me(); await m.screenshot({ path: `${OUT}/drink.png` });
+res.hpRightAfterFlask = healed.hp; res.flaskUsed = healed.flasks === hurt.flasks - 1; res.flaskOnCooldown = healed.flaskAt > healed.t + 6;
+res.flaskButtonGreyed = await m.evaluate(() => document.getElementById('btnFlask').classList.contains('none'));
 await m.tap('#helpBtn'); res.helpInGame = await m.isVisible('#help'); await m.screenshot({ path: `${OUT}/help_game.png` }); await m.tap('#helpClose');
 console.log(JSON.stringify(res, null, 1)); console.log('errors:', errors.length ? errors.join('\n') : 'none');
 await browser.close();

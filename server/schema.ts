@@ -17,7 +17,7 @@ export const Player = schema({
   kills: t.uint16(), ff: t.uint16(), deaths: t.uint16(), falls: t.uint16(), revives: t.uint16(),
   extracted: t.boolean(),
   flasks: t.uint8(),
-  drinkUntil: t.float32(),
+  flaskAt: t.float32(),          // match clock from which the next flask can be used
   weapon: t.uint8(),            // WeaponKind
   weaponUntil: t.float32(),
 }, 'Player');
@@ -87,6 +87,8 @@ export const GameState = schema({
   markX: t.float32(), markZ: t.float32(), markR: t.float32(),   // training waypoint (markR 0 = none)
   length: t.uint8(),            // 0 short, 1 standard, 2 long
   difficulty: t.uint8(),        // 0 mild, 1 standard, 2 wrathful
+  map: t.uint8(),               // index into MAPS: the arena being played
+  mapPick: t.uint8(),           // the host's choice in the lobby: 0 = random, otherwise index into MAPS + 1
   players: t.map(Player),
   enemies: t.map(Enemy),
   props: t.map(Prop),

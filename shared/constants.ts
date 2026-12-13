@@ -5,31 +5,83 @@ export const PATCH_MS = 50;
 export const MAX_PLAYERS = 4;
 
 export interface PlatformDef { x: number; z: number; w: number; d: number }
-/** Floating marble platforms. Top surface is y = 0. */
-export const PLATFORMS: PlatformDef[] = [
-  { x: 0, z: 0, w: 44, d: 44 },
-  { x: 0, z: -30, w: 18, d: 16 },
-  { x: 0, z: 30, w: 18, d: 16 },
-  { x: 30, z: 0, w: 16, d: 18 },
-  { x: -30, z: 0, w: 16, d: 18 },
+/**
+ * An arena. Platforms are floating marble slabs with their top surface at y = 0. They must touch (not overlap, or the
+ * tops flicker) so enemies can walk everywhere, and the middle must hold the extraction pad and the squad's start ring.
+ * blocks: [x, z] or [x, z, y] for one stacked on another.
+ */
+export interface MapDef {
+  name: string; platforms: PlatformDef[]; beacons: { x: number; z: number }[];
+  pillars: [number, number][]; blocks: [number, number, number?][];
+}
+/** Every sign combination of (x, z): one entry per quadrant. */
+const quad = (x: number, z: number): [number, number][] => [[x, z], [-x, z], [x, -z], [-x, -z]];
+const ring8: [number, number][] = [];
+for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; ring8.push([Math.sin(a) * 13.5, Math.cos(a) * 13.5]); }
+
+/** A mission picks one at random. Training always uses the first. */
+export const MAPS: MapDef[] = [
+  {
+    // one big square with an annex on each side
+    name: 'The Forum',
+    platforms: [
+      { x: 0, z: 0, w: 44, d: 44 },
+      { x: 0, z: -30, w: 18, d: 16 }, { x: 0, z: 30, w: 18, d: 16 },
+      { x: 30, z: 0, w: 16, d: 18 }, { x: -30, z: 0, w: 16, d: 18 },
+    ],
+    beacons: [{ x: 0, z: -31 }, { x: 31, z: 0 }, { x: -31, z: 0 }, { x: 0, z: 31 }],
+    pillars: [...ring8, [20, 7.5], [20, -7.5], [-20, 7.5], [-20, -7.5], [7.5, 20], [-7.5, 20], [7.5, -20], [-7.5, -20]],
+    blocks: [
+      [25, 4.2], [25, -4.2], [-25, 4.2], [-25, -4.2], [4.2, 25], [-4.2, 25], [4.2, -25], [-4.2, -25],
+      ...quad(7, 7), ...quad(17, 17), [4.5, 10], [-4.5, -10],
+      [17, 17, 2.4], [-17, -17, 2.4],
+    ],
+  },
+  {
+    // a small middle, two narrow bridges out to wide plazas east and west, short annexes north and south
+    name: 'The Causeway',
+    platforms: [
+      { x: 0, z: 0, w: 24, d: 24 },
+      { x: 19, z: 0, w: 14, d: 10 }, { x: -19, z: 0, w: 14, d: 10 },
+      { x: 37, z: 0, w: 22, d: 26 }, { x: -37, z: 0, w: 22, d: 26 },
+      { x: 0, z: 21, w: 14, d: 18 }, { x: 0, z: -21, w: 14, d: 18 },
+    ],
+    beacons: [{ x: 38, z: 0 }, { x: -38, z: 0 }, { x: 0, z: 23 }, { x: 0, z: -23 }],
+    pillars: [...quad(9.5, 9.5), ...quad(29, 10), ...quad(45, 10)],
+    blocks: [
+      ...quad(5.5, 6.5), [19, 2.6], [-19, -2.6],
+      ...quad(32, 7), ...quad(42, 7), [37, 11], [37, -11], [-37, 11], [-37, -11],
+      ...quad(4.5, 27.5),
+      [37, 11, 2.4], [-37, -11, 2.4],
+    ],
+  },
+  {
+    // an island in the middle of a square walkway, joined by four bridges, with a pit in every quarter
+    name: 'The Cloister',
+    platforms: [
+      { x: 0, z: 0, w: 20, d: 20 },
+      { x: 0, z: 15, w: 8, d: 10 }, { x: 0, z: -15, w: 8, d: 10 }, { x: 15, z: 0, w: 10, d: 8 }, { x: -15, z: 0, w: 10, d: 8 },
+      { x: 0, z: 26, w: 64, d: 12 }, { x: 0, z: -26, w: 64, d: 12 },
+      { x: 26, z: 0, w: 12, d: 40 }, { x: -26, z: 0, w: 12, d: 40 },
+    ],
+    beacons: [{ x: 26, z: 26 }, { x: -26, z: 26 }, { x: 26, z: -26 }, { x: -26, z: -26 }],
+    pillars: [...quad(7.5, 7.5), ...quad(26, 13), ...quad(13, 26)],
+    blocks: [
+      ...quad(7.5, 3), ...quad(28.5, 5), ...quad(5, 28.5), ...quad(18, 29.5), ...quad(29.5, 18),
+      [28.5, 5, 2.4], [-28.5, -5, 2.4],
+    ],
+  },
 ];
 export const PLATFORM_THICKNESS = 2;
 export const KILL_Y = -14;
 
-export function onPlatform(x: number, z: number, margin = 0): boolean {
-  for (const p of PLATFORMS) {
+export function onPlatform(platforms: PlatformDef[], x: number, z: number, margin = 0): boolean {
+  for (const p of platforms) {
     if (Math.abs(x - p.x) <= p.w / 2 - margin && Math.abs(z - p.z) <= p.d / 2 - margin) return true;
   }
   return false;
 }
 
-/** Possible Ascension Beacon sites (one per annex). */
-export const BEACON_SITES = [
-  { x: 0, z: -31 },
-  { x: 31, z: 0 },
-  { x: -31, z: 0 },
-  { x: 0, z: 31 },
-];
 export const BEACON_RADIUS = 4;
 export const EXTRACT_RADIUS = 6.5;
 export const EXTRACT_SECONDS = 20;
@@ -57,8 +109,8 @@ export const WEAPONS = [
   // flame puffs are slow, short-lived and burn through everything they pass, teammates included
   { name: 'Flamethrower', interval: 0.08, damage: 8, speed: 15, life: 0.45, spread: 0.2, color: '#ff8a3d' },
 ];
-/** chance: per broken block; life: seconds it lies on the ground; duration: seconds the weapon lasts once picked up */
-export const PICKUP = { chance: 1 / 3, life: 25, duration: 10, radius: 1.3 };
+/** chance: share of the blocks that hold a weapon; life: seconds it lies on the ground; duration: seconds the weapon lasts once picked up */
+export const PICKUP = { chance: 0.45, life: 25, duration: 10, radius: 1.3 };
 /** Share of flamethrower damage that teammates take. */
 export const FLAME_FF = 0.35;
 
@@ -67,7 +119,7 @@ export const enum EnemyType { Cherub = 0, Spitter = 1, Golem = 2, Weaver = 3 }
 export const MIRACLE_INFO = [
   { model: 'miracle', role: 'Blast', dmg: 95, does: 'A small beacon that sticks where it lands and goes off in under a second. Damage falls off toward the rim, and the shove matters as much as the damage.', tip: 'Your bread and butter: clear cherub packs, pop Weaver shields, and knock things off the edge. It will knock you off too.' },
   { model: 'miracle', role: 'Nuke', dmg: 380, does: 'Marks a huge red circle, then two seconds later a beam from above erases nearly everything in it. Kills teammates standing near the middle.', tip: 'Call it out, throw it, and leave. Best on a golem, or on the horde piling into a beacon ring.' },
-  { model: 'miracle', role: 'Shelter', dmg: 0, does: 'A dome that lasts 9 seconds. It swallows seraphim orbs and pushes enemies out, cherubs hardest. Golems walk straight through.', tip: 'Drop it on a beacon ring or the extraction pad, or over yourself to drink a flask in peace.' },
+  { model: 'miracle', role: 'Shelter', dmg: 0, does: 'A dome that lasts 9 seconds. It swallows seraphim orbs and pushes enemies out, cherubs hardest. Golems walk straight through.', tip: 'Drop it on a beacon ring or the extraction pad, or over yourself to catch your breath.' },
   { model: 'pod', role: 'Revive', dmg: 260, does: 'A bell drops from the sky. Every fallen teammate comes back at the spot where it lands, and anything underneath is crushed.', tip: 'Aim at safe ground away from edges, since that is where your squad reappears. With nobody down it is still a very heavy bell.' },
   { model: 'miracle', role: 'Escape', dmg: 12, does: 'No throw: it goes off around you at once. Every enemy within reach is flung away, cherubs furthest. Golems feel it but do not budge. You and your teammates are not hurt or moved.', tip: 'Dial it when the cherubs are on top of you. Stand with your back to the middle and it sweeps them off the edge.' },
 ] as const;
@@ -131,6 +183,7 @@ export const DIFFICULTIES = [
 ];
 /** Training Grounds steps (index = GameState.tstep). The last one is free practice. */
 export const TUTORIAL_STEPS = ['move', 'dive', 'shoot', 'flask', 'wrath', 'shock', 'smite', 'dome', 'bell', 'beacon', 'free'] as const;
-export const FLASK = { start: 2, max: 2, drink: 1.2 };
+/** A flask heals to full at once. cooldown: seconds before the next one can be used. */
+export const FLASK = { start: 2, max: 2, cooldown: 8 };
 
 export const DIR_VEC: Record<Dir, [number, number]> = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };

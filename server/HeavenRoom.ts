@@ -1,7 +1,7 @@
 import { Room, type Client } from 'colyseus';
 import { GameState, Player } from './schema.ts';
 import { Game, FIXED_DT } from './Game.ts';
-import { MAX_PLAYERS, PATCH_MS, PLAYER_COLORS } from '../shared/constants.ts';
+import { MAX_PLAYERS, PATCH_MS, PLAYER_COLORS, MAPS } from '../shared/constants.ts';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const usedCodes = new Set<string>();
@@ -29,7 +29,7 @@ export class HeavenRoom extends Room<{ state: GameState }> {
     state.phase = 'lobby';
     state.code = makeCode();
     state.result = '';
-    state.length = 1; state.difficulty = 1;
+    state.length = 1; state.difficulty = 1; state.map = 0; state.mapPick = 0;
     this.setState(state);
     this.setPatchRate(PATCH_MS);
     this.game = new Game(state, (type, x, z, a, b) => {
@@ -45,10 +45,11 @@ export class HeavenRoom extends Room<{ state: GameState }> {
     this.onMessage('dive', (client) => this.game.dive(client.sessionId));
     this.onMessage('reload', (client) => this.game.reload(client.sessionId));
     this.onMessage('flask', (client) => this.game.flask(client.sessionId));
-    this.onMessage('opts', (client, m: { length?: number; difficulty?: number }) => {
+    this.onMessage('opts', (client, m: { length?: number; difficulty?: number; mapPick?: number }) => {
       if (client.sessionId !== this.state.hostId || this.state.phase !== 'lobby') return;
       if (m?.length === 0 || m?.length === 1 || m?.length === 2) this.state.length = m.length;
       if (m?.difficulty === 0 || m?.difficulty === 1 || m?.difficulty === 2) this.state.difficulty = m.difficulty;
+      if (Number.isInteger(m?.mapPick) && m.mapPick! >= 0 && m.mapPick! <= MAPS.length) this.state.mapPick = m.mapPick!;
     });
     this.onMessage('miracle', (client, m: number[]) => {
       if (!Array.isArray(m)) return;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeModel, materialsOf } from './models.ts';
 import {
-  PLATFORMS, PLATFORM_THICKNESS, BEACON_RADIUS, EXTRACT_RADIUS, ENEMY, EnemyType, EState, PropKind, ShotKind,
+  MAPS, PLATFORM_THICKNESS, BEACON_RADIUS, EXTRACT_RADIUS, ENEMY, EnemyType, EState, PropKind, ShotKind,
   MiracleKind, MState, MIRACLES, WEAPONS, WeaponKind,
 } from '../shared/constants.ts';
 
@@ -70,6 +70,7 @@ export class Renderer3D {
   private miracles = new Map<string, MiracleView>();
   private objectives = new Map<string, ObjView>();
   private pickups = new Map<string, PickupView>();
+  private mapIdx = -1; private mapGroup = new THREE.Group(); private buildMap: (i: number) => void = () => {};
   private aimRing: THREE.Group; private aimRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
   private effects: Effect[] = [];
   private clouds: THREE.InstancedMesh;
@@ -134,7 +135,7 @@ export class Renderer3D {
       let x: number, z: number, y: number, s: number;
       if (under) {
         // puffs hugging the underside of the platforms
-        const p = PLATFORMS[i % PLATFORMS.length];
+        const p = MAPS[0].platforms[i % MAPS[0].platforms.length];
         x = p.x + (Math.random() - 0.5) * (p.w + 3); z = p.z + (Math.random() - 0.5) * (p.d + 3);
         y = -4.5 - Math.random() * 3; s = 2 + Math.random() * 2.6;
       } else {
@@ -198,7 +199,16 @@ export class Renderer3D {
     tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
     const gold = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.35, metalness: 0.6 });
     const under = new THREE.MeshStandardMaterial({ color: 0xd9d4e6, roughness: 0.9, flatShading: true });
-    for (const p of PLATFORMS) {
+    // the slabs are rebuilt whenever the mission's map changes
+    this.scene.add(this.mapGroup);
+    this.buildMap = (i) => {
+      this.mapIdx = i;
+      for (const o of [...this.mapGroup.children]) {
+        this.mapGroup.remove(o);
+        const m = o as THREE.Mesh; m.geometry.dispose();
+        for (const mt of Array.isArray(m.material) ? m.material : [m.material]) { if (mt !== gold && mt !== under) { (mt as THREE.MeshStandardMaterial).map?.dispose(); mt.dispose(); } }
+      }
+      for (const p of (MAPS[i] ?? MAPS[0]).platforms) {
       const t = tile.clone(); t.repeat.set(p.w / 8, p.d / 8); t.needsUpdate = true;
       const top = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.05 });
       const side = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.7 });
@@ -209,8 +219,10 @@ export class Renderer3D {
       const belly = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(p.w, p.d) * 0.47, 1.5, 9, 7, 1), under);
       belly.scale.set(p.w / Math.min(p.w, p.d), 1, p.d / Math.min(p.w, p.d));
       belly.position.set(p.x, -PLATFORM_THICKNESS - 4.4, p.z);
-      this.scene.add(slab, trim, belly);
-    }
+      this.mapGroup.add(slab, trim, belly);
+      }
+    };
+    this.buildMap(0);
     // centre sigil
     const sig = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.5, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe9c25c, transparent: true, opacity: 0.7, depthWrite: false }));
     sig.position.y = 0.025; this.scene.add(sig);
@@ -351,7 +363,6 @@ export class Renderer3D {
       case 'beacon': this.ringFx(x, z, 1, 14, 0.9, 0xffe066); this.beamFx(x, z, 1.6, 1.2, 0xffe9a0); this.emit(x, 2, z, 50, 0xffe066, 10, 1.3, 0.35, 6, 1.4); this.shake(0.5, x, z); break;
       case 'revive': this.beamFx(x, z, 1.3, 0.9, 0xd8ffb0); this.emit(x, 1, z, 26, 0xd8ffb0, 6, 1.0, 0.3, -3, 1); break;
       case 'flask': this.ringFx(x, z, 0.4, 2.4, 0.5, 0x8dffb0); this.emit(x, 1.2, z, 22, 0x8dffb0, 3.5, 0.9, 0.26, -5, 1); break;
-      case 'spill': this.emit(x, 1.2, z, 8, 0x8dffb0, 4, 0.5, 0.2, 12, 0.6); break;
       case 'dive': this.emit(x, 0.2, z, 8, 0xf2efe6, 4, 0.45, 0.4, 4, 0.3); break;
       case 'bite': this.emit(x, 1, z, 4, 0xff7a7a, 4, 0.3, 0.2, 8, 0.6); break;
       case 'fizz': this.emit(x, 0, z, 8, 0xaaaaaa, 3, 0.5, 0.2, 4, 1); break;
@@ -598,6 +609,8 @@ export class Renderer3D {
       if (v.flash > -0.1) { v.flash -= dt; const on = v.flash > 0; for (const m of v.mats) { m.emissive.setHex(on ? 0xffffff : 0); m.emissiveIntensity = on ? 0.5 : 0; } if (!on) v.flash = -1; }
     });
     for (const [id, v] of this.props) if (!seen.has(id)) { this.scene.remove(v.g); this.props.delete(id); }
+
+    if ((state.map ?? 0) !== this.mapIdx) this.buildMap(state.map ?? 0);
 
     // ---- dropped weapons: they spin and bob, and blink when about to vanish
     seen.clear();
